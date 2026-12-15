@@ -33,19 +33,38 @@ jobs:
 
       - name: Restore Debug Keystore
         shell: bash
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
+          set +x
           set -euo pipefail
 
-          if [ ! -f debug.keystore.base64 ]; then
-            echo "::error::debug.keystore.base64 missing from repository root"
+          if [ -z "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+            echo "::error::GitHub Actions secret DEBUG_KEYSTORE_BASE64 is missing or empty. Configure it under Settings -> Secrets and variables -> Actions."
             exit 1
           fi
 
-          base64 --decode debug.keystore.base64 > debug.keystore
+          if ! printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > debug.keystore 2>/dev/null; then
+            rm -f debug.keystore
+            echo "::error::Failed to Base64-decode DEBUG_KEYSTORE_BASE64. Verify the secret contains valid Base64 with no extra text."
+            exit 1
+          fi
 
-          test -s debug.keystore
+          chmod 600 debug.keystore
 
-          echo "Debug keystore restored."
+          if [ ! -s debug.keystore ]; then
+            rm -f debug.keystore
+            echo "::error::Decoded debug.keystore is empty."
+            exit 1
+          fi
+
+          if ! keytool -list -keystore debug.keystore -alias androiddebugkey -storepass android >/dev/null 2>&1; then
+            rm -f debug.keystore
+            echo "::error::Decoded debug.keystore is invalid or does not match the expected androiddebugkey debug signing config."
+            exit 1
+          fi
+
+          echo "Debug keystore restored and validated."
 
       - name: Grant Gradle Permission
         run: chmod +x ./gradlew
@@ -72,6 +91,10 @@ jobs:
 
           ls -lh "$APK"
 
+      - name: Cleanup
+        if: always()
+        run: rm -f debug.keystore
+
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -79,8 +102,4 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-
-      - name: Cleanup
-        if: always()
-        run: rm -f debug.keystore
         
