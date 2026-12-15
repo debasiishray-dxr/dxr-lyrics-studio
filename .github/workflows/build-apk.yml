@@ -36,16 +36,25 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-robolectric-m2-
 
-      - name: Restore project debug keystore from Base64
+      - name: Restore project debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f "debug.keystore.base64" ]; then
-            echo "::error::Missing debug.keystore.base64 in repository root."
+          set +x
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > debug.keystore
+            echo "Restored debug.keystore from GitHub Actions secret DEBUG_KEYSTORE_BASE64."
+          elif [ -f "debug.keystore.base64" ]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 --decode > debug.keystore
+            echo "Restored debug.keystore from repository root debug.keystore.base64."
+          else
+            echo "::error::Neither GitHub Actions secret DEBUG_KEYSTORE_BASE64 nor repository-root debug.keystore.base64 was found."
+            echo "::error::Add your existing debug.keystore.base64 content as repository secret DEBUG_KEYSTORE_BASE64 (or place debug.keystore.base64 at the repo root) and re-run."
             exit 1
           fi
-          base64 --decode debug.keystore.base64 > debug.keystore
           chmod 600 debug.keystore
           test -s debug.keystore
-          echo "Restored debug.keystore ($(wc -c < debug.keystore) bytes)"
+          echo "Verified restored debug.keystore file ($(wc -c < debug.keystore) bytes)."
 
       - name: Accept Android SDK licenses
         run: |
