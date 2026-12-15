@@ -1,0 +1,42 @@
+<resources>
+    <string name="app_name">DXR Lyric Studio</string>
+    <string name="studio_brand_short">DXR</string>
+    <string name="studio_brand_subtitle">LYRIC STUDIO</string>
+
+    <!-- Aspect Ratios -->
+    <string name="ratio_square_label">1:1</string>
+    <string name="ratio_square_name">Square</string>
+    <string name="ratio_classic_label">4:3</string>
+    <string name="ratio_classic_name">Classic</string>
+    <string name="ratio_vertical_label">9:16</string>
+    <string name="ratio_vertical_name">Vertical</string>
+
+    <!-- Inspector Tabs -->
+    <string name="tab_ratio">Ratio</string>
+    <string name="tab_audio">Audio</string>
+    <string name="tab_lyrics">Lyrics</string>
+    <string name="tab_fonts_style">Fonts &amp; Style</string>
+    <string name="tab_colors_frames">Colors &amp; Frames</string>
+    <string name="tab_export">Export</string>
+
+    <!-- Transport & Timeline -->
+    <string name="action_play">Play</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_rewind">Rewind to start</string>
+    <string name="action_tap_to_sync">Tap to Sync</string>
+    <string name="action_tap_next_line">Tap Next</string>
+    <string name="action_add_lyric">Add Line</string>
+    <string name="action_split_lyric">Split</string>
+    <string name="action_delete_lyric">Delete</string>
+    <string name="action_import_audio">Import Audio (MP3, WAV, M4A)</string>
+    <string name="action_replace_audio">Replace Audio Track</string>
+    <string name="action_remove_audio">Remove Audio</string>
+    <string name="action_export_mp4">Export MP4 Video</string>
+    <string name="action_cancel_export">Cancel Export</string>
+    <string name="action_share_video">Share Video</string>
+
+    <!-- Hints & Labels -->
+    <string name="hint_lyric_input">Wrap words in *asterisks* for accent style</string>
+    <string name="no_audio_loaded">No audio track loaded — preview runs on studio clock</string>
+    <string name="export_destination_info">Saves 60fps H.264 MP4 into Movies/DXR_Lyrics</string>
+</resources>

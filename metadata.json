@@ -1,0 +1,6 @@
+{
+  "name": "DXR Lyric Studio",
+  "description": "Create kinetic typography lyric videos with switchable aspect ratios (1:1, 4:3, 9:16), real-time audio sync, custom fonts, and MP4 export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
