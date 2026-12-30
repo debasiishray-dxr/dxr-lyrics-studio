@@ -81,16 +81,21 @@ class DxrStudioVerificationTest {
     }
 
     @Test
-    fun `all 38 bundled fonts and license asset exist`() {
+    fun `all 70 bundled fonts and license asset exist`() {
         val ctx = context()
-        assertEquals(38, LyricFont.entries.size)
+        assertEquals(70, LyricFont.entries.size)
         LyricFont.entries.forEach { font ->
-            assertTrue("Missing font res id for ${font.name}", font.fontResId != 0)
-            val resName = ctx.resources.getResourceEntryName(font.fontResId)
-            assertTrue("Empty resource name for ${font.name}", resName.isNotBlank())
+            if (!font.assetPath.isNullOrBlank()) {
+                val available = ctx.assets.open(font.assetPath).use { it.available() }
+                assertTrue("Missing asset font ${font.assetPath} for ${font.name}", available > 0)
+            } else {
+                assertTrue("Missing font res id for ${font.name}", font.fontResId != 0)
+                val resName = ctx.resources.getResourceEntryName(font.fontResId)
+                assertTrue("Empty resource name for ${font.name}", resName.isNotBlank())
+            }
         }
         val licenseText = ctx.assets.open("FONT_LICENSES.txt").bufferedReader().use { it.readText() }
-        assertTrue(licenseText.contains("Noto Sans Bengali"))
+        assertTrue(licenseText.contains("FN Ahasan Nilanjona Unicode"))
         assertTrue(licenseText.contains("Noto Sans Devanagari"))
     }
 
@@ -245,7 +250,7 @@ class DxrStudioVerificationTest {
                 LyricBlock("b2", "दिल *हिंदी*", 4000L, 8000L, backgroundSlotIndex = 3)
             ),
             typography = TypographyStyle(
-                primaryFont = LyricFont.NOTO_SANS_BENGALI,
+                primaryFont = LyricFont.FN_MAHIN_SAMEYA_REGULAR,
                 highlightFont = LyricFont.NOTO_SERIF_DEVANAGARI,
                 kinetic = KineticTextConfig(
                     enabled = true,

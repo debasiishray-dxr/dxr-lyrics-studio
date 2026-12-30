@@ -315,6 +315,13 @@ fun TimelineEditor(
                     .fillMaxHeight()
             ) {
                 // 1. Millisecond Ruler + Audio Waveform Track (tappable & scrubbable)
+                val rulerLabelStyle = remember {
+                    TextStyle(
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 9.sp,
+                        color = Color(0xFF8C8A99)
+                    )
+                }
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -347,11 +354,6 @@ fun TimelineEditor(
 
                     // Second & sub-second tick marks
                     val stepSec = if (pxPerSec < 60f) 2 else 1
-                    val labelStyle = TextStyle(
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 9.sp,
-                        color = Color(0xFF8C8A99)
-                    )
 
                     for (sec in 0..totalSeconds) {
                         val x = sec * pxPerSecFloat
@@ -365,7 +367,7 @@ fun TimelineEditor(
                         )
                         if (isMajor) {
                             val label = formatTimecode(sec * 1000L)
-                            val measured = textMeasurer.measure(label, style = labelStyle)
+                            val measured = textMeasurer.measure(label, style = rulerLabelStyle)
                             drawText(
                                 textLayoutResult = measured,
                                 topLeft = Offset(x + 3.dp.toPx(), 4.dp.toPx())
@@ -484,6 +486,7 @@ fun TimelineEditor(
 
                 // 3. Playhead Scrubber Needle across entire timeline height
                 val playheadX = (currentTimeMs * pxPerMs).roundToInt()
+                val capPath = remember { Path() }
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
@@ -497,12 +500,11 @@ fun TimelineEditor(
                     )
                     // Playhead top diamond cap
                     val capSize = 6.dp.toPx()
-                    val capPath = Path().apply {
-                        moveTo(x, capSize * 1.5f)
-                        lineTo(x - capSize, 0f)
-                        lineTo(x + capSize, 0f)
-                        close()
-                    }
+                    capPath.reset()
+                    capPath.moveTo(x, capSize * 1.5f)
+                    capPath.lineTo(x - capSize, 0f)
+                    capPath.lineTo(x + capSize, 0f)
+                    capPath.close()
                     drawPath(capPath, color = StudioChampagne)
                 }
 

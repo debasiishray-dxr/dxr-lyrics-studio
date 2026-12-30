@@ -4,10 +4,12 @@ import androidx.annotation.FontRes
 import androidx.compose.ui.text.font.FontFamily
 import com.example.R
 import com.example.ui.theme.AbrilFatfaceFamily
-import com.example.ui.theme.AnekBanglaFamily
+import com.example.ui.theme.AlexBrushFamily
+import com.example.ui.theme.AlluraFamily
 import com.example.ui.theme.AntonFamily
 import com.example.ui.theme.ArchivoBlackFamily
-import com.example.ui.theme.BalooDa2Family
+import com.example.ui.theme.AudiowideFamily
+import com.example.ui.theme.BangersFamily
 import com.example.ui.theme.BarlowCondensedFamily
 import com.example.ui.theme.BebasNeueFamily
 import com.example.ui.theme.BodoniModaFamily
@@ -17,30 +19,46 @@ import com.example.ui.theme.CinzelFamily
 import com.example.ui.theme.CormorantGaramondFamily
 import com.example.ui.theme.DancingScriptFamily
 import com.example.ui.theme.DmSansFamily
+import com.example.ui.theme.DmSerifDisplayFamily
+import com.example.ui.theme.FrauncesFamily
+import com.example.ui.theme.GotuFamily
 import com.example.ui.theme.GreatVibesFamily
 import com.example.ui.theme.HindFamily
-import com.example.ui.theme.HindSiliguriFamily
 import com.example.ui.theme.InterFamily
+import com.example.ui.theme.JunctionOtfFamily
+import com.example.ui.theme.KalamFamily
+import com.example.ui.theme.KhandFamily
+import com.example.ui.theme.LeagueSpartanOtfFamily
 import com.example.ui.theme.LibreBaskervilleFamily
 import com.example.ui.theme.LobsterFamily
 import com.example.ui.theme.MontserratFamily
+import com.example.ui.theme.MonotonFamily
 import com.example.ui.theme.MuktaFamily
-import com.example.ui.theme.NotoSansBengaliFamily
 import com.example.ui.theme.NotoSansDevanagariFamily
-import com.example.ui.theme.NotoSerifBengaliFamily
 import com.example.ui.theme.NotoSerifDevanagariFamily
+import com.example.ui.theme.OrbitronFamily
+import com.example.ui.theme.OstrichSansOtfFamily
 import com.example.ui.theme.OswaldFamily
 import com.example.ui.theme.OutfitFamily
 import com.example.ui.theme.PacificoFamily
+import com.example.ui.theme.PermanentMarkerFamily
 import com.example.ui.theme.PlayfairFamily
+import com.example.ui.theme.PlusJakartaSansFamily
 import com.example.ui.theme.PoppinsFamily
 import com.example.ui.theme.RighteousFamily
+import com.example.ui.theme.RozhaOneFamily
+import com.example.ui.theme.RussoOneFamily
 import com.example.ui.theme.SacramentoFamily
 import com.example.ui.theme.SatisfyFamily
+import com.example.ui.theme.SoraFamily
+import com.example.ui.theme.SourceCodeProOtfFamily
+import com.example.ui.theme.SourceSans3OtfFamily
+import com.example.ui.theme.SourceSerif4OtfFamily
 import com.example.ui.theme.SpaceGroteskFamily
 import com.example.ui.theme.SyneFamily
 import com.example.ui.theme.TekoFamily
 import com.example.ui.theme.TiroDevanagariHindiFamily
+import com.example.ui.theme.YatraOneFamily
 import java.util.UUID
 
 enum class AspectRatioPreset(
@@ -84,7 +102,12 @@ enum class LyricFont(
     @FontRes val fontResId: Int,
     val category: String,
     val composeFamily: FontFamily,
-    val sampleText: String = "Aa Lyric"
+    val sampleText: String = "Aa Lyric",
+    val weightLabel: String = "Regular",
+    val styleHint: String = "",
+    val formatLabel: String = "TTF",
+    val assetPath: String? = null,
+    val isItalicVariant: Boolean = false
 ) {
     PLAYFAIR_DISPLAY("Playfair Display", R.font.playfair_display, "Editorial Serif", PlayfairFamily),
     CINZEL("Cinzel", R.font.cinzel, "Roman Classic", CinzelFamily),
@@ -115,18 +138,206 @@ enum class LyricFont(
     ABRIL_FATFACE("Abril Fatface", R.font.abril_fatface, "Decorative", AbrilFatfaceFamily),
     CINZEL_DECORATIVE("Cinzel Decorative", R.font.cinzel_decorative, "Decorative", CinzelDecorativeFamily),
     LOBSTER("Lobster", R.font.lobster, "Decorative", LobsterFamily),
-    // Phase 2.5 Bengali Font Library (SIL OFL-1.1)
-    NOTO_SANS_BENGALI("Noto Sans Bengali", R.font.noto_sans_bengali, "Bengali", NotoSansBengaliFamily, "অ আ বাংলা"),
-    NOTO_SERIF_BENGALI("Noto Serif Bengali", R.font.noto_serif_bengali, "Bengali", NotoSerifBengaliFamily, "অ আ বাংলা"),
-    HIND_SILIGURI("Hind Siliguri", R.font.hind_siliguri, "Bengali", HindSiliguriFamily, "অ আ বাংলা"),
-    ANEK_BANGLA("Anek Bangla", R.font.anek_bangla, "Bengali", AnekBanglaFamily, "অ আ বাংলা"),
-    BALOO_DA_2("Baloo Da 2", R.font.baloo_da_2, "Bengali", BalooDa2Family, "অ আ বাংলা"),
-    // Phase 2.5 Hindi / Devanagari Font Library (SIL OFL-1.1)
-    NOTO_SANS_DEVANAGARI("Noto Sans Devanagari", R.font.noto_sans_devanagari, "Hindi", NotoSansDevanagariFamily, "अ आ हिंदी"),
-    NOTO_SERIF_DEVANAGARI("Noto Serif Devanagari", R.font.noto_serif_devanagari, "Hindi", NotoSerifDevanagariFamily, "अ आ हिंदी"),
-    MUKTA("Mukta", R.font.mukta, "Hindi", MuktaFamily, "अ आ हिंदी"),
-    HIND("Hind", R.font.hind, "Hindi", HindFamily, "अ आ हिंदी"),
-    TIRO_DEVANAGARI_HINDI("Tiro Devanagari Hindi", R.font.tiro_devanagari_hindi, "Hindi", TiroDevanagariHindiFamily, "अ आ हिंदी")
+    // Bengali Font Library — 14 Uploaded Repository Fonts (app/src/main/assets/fonts/bengali/, proprietary licenses — see FONT_LICENSES.txt)
+    FN_AHASAN_NILANJONA_REGULAR(
+        displayName = "FN Ahasan Nilanjona Unicode",
+        fontResId = 0,
+        category = "Bengali",
+        composeFamily = FontFamily.Default,
+        sampleText = "আমি বাংলায় গান গাই",
+        weightLabel = "Regular",
+        styleHint = "Regular",
+        formatLabel = "OTF",
+        assetPath = "fonts/bengali/FN Ahasan Nilanjona Unicode.otf",
+        isItalicVariant = false
+    ),
+    FN_AHASAN_NILANJONA_ITALIC(
+        displayName = "FN Ahasan Nilanjona Unicode",
+        fontResId = 0,
+        category = "Bengali",
+        composeFamily = FontFamily.Default,
+        sampleText = "আমি বাংলায় গান গাই",
+        weightLabel = "Regular",
+        styleHint = "Italic",
+        formatLabel = "OTF",
+        assetPath = "fonts/bengali/FN Ahasan Nilanjona Unicode Italic.otf",
+        isItalicVariant = true
+    ),
+    BAN_MAHFUZ_MARUF_REGULAR(
+        displayName = "BAN Mahfuz Maruf",
+        fontResId = 0,
+        category = "Bengali",
+        composeFamily = FontFamily.Default,
+        sampleText = "আমি বাংলায় গান গাই",
+        weightLabel = "Regular",
+        styleHint = "Regular",
+        formatLabel = "TTF",
+        assetPath = "fonts/bengali/FN Mahfuz Maruf.ttf",
+        isItalicVariant = false
+    ),
+    BAN_MAHFUZ_MARUF_ITALIC(
+        displayName = "BAN Mahfuz Maruf",
+        fontResId = 0,
+        category = "Bengali",
+        composeFamily = FontFamily.Default,
+        sampleText = "আমি বাংলায় গান গাই",
+        weightLabel = "Regular",
+        styleHint = "Italic",
+        formatLabel = "TTF",
+        assetPath = "fonts/bengali/FN Mahfuz Maruf Italic.ttf",
+        isItalicVariant = true
+    ),
+    FN_MAHIN_JATIYO_BANGLA_REGULAR(
+        displayName = "FN Mahin Jatiyo Bangla",
+        fontResId = 0,
+        category = "Bengali",
+        composeFamily = FontFamily.Default,
+        sampleText = "আমি বাংলায় গান গাই",
+        weightLabel = "SemiBold",
+        styleHint = "Regular",
+        formatLabel = "TTF",
+        assetPath = "fonts/bengali/FN Mahin Jatiyo Bangla Regular.ttf",
+        isItalicVariant = false
+    ),
+    FN_MAHIN_JATIYO_BANGLA_ITALIC(
+        displayName = "FN Mahin Jatiyo Bangla",
+        fontResId = 0,
+        category = "Bengali",
+        composeFamily = FontFamily.Default,
+        sampleText = "আমি বাংলায় গান গাই",
+        weightLabel = "SemiBold",
+        styleHint = "Italic",
+        formatLabel = "TTF",
+        assetPath = "fonts/bengali/FN Mahin Jatiyo Bangla Italic.ttf",
+        isItalicVariant = true
+    ),
+    FN_MAHIN_JATIYO_BANGLA_CONDENSED_REGULAR(
+        displayName = "FN Mahin Jatiyo Bangla",
+        fontResId = 0,
+        category = "Bengali",
+        composeFamily = FontFamily.Default,
+        sampleText = "আমি বাংলায় গান গাই",
+        weightLabel = "Medium",
+        styleHint = "Condensed Regular",
+        formatLabel = "TTF",
+        assetPath = "fonts/bengali/FN Mahin Jatiyo Bangla Condensed Regular.ttf",
+        isItalicVariant = false
+    ),
+    FN_MAHIN_JATIYO_BANGLA_CONDENSED_ITALIC(
+        displayName = "FN Mahin Jatiyo Bangla",
+        fontResId = 0,
+        category = "Bengali",
+        composeFamily = FontFamily.Default,
+        sampleText = "আমি বাংলায় গান গাই",
+        weightLabel = "Medium",
+        styleHint = "Condensed Italic",
+        formatLabel = "TTF",
+        assetPath = "fonts/bengali/FN Mahin Jatiyo Bangla Condensed Italic.ttf",
+        isItalicVariant = true
+    ),
+    FN_MAHIN_SAMEYA_REGULAR(
+        displayName = "FN Mahin Sameya Unicode",
+        fontResId = 0,
+        category = "Bengali",
+        composeFamily = FontFamily.Default,
+        sampleText = "আমি বাংলায় গান গাই",
+        weightLabel = "Regular",
+        styleHint = "Regular",
+        formatLabel = "TTF",
+        assetPath = "fonts/bengali/FN Mahin Sameya Unicode.ttf",
+        isItalicVariant = false
+    ),
+    FN_MAHIN_SAMEYA_ITALIC(
+        displayName = "FN Mahin Sameya Unicode",
+        fontResId = 0,
+        category = "Bengali",
+        composeFamily = FontFamily.Default,
+        sampleText = "আমি বাংলায় গান গাই",
+        weightLabel = "Regular",
+        styleHint = "Italic",
+        formatLabel = "TTF",
+        assetPath = "fonts/bengali/FN Mahin Sameya Unicode Italic.ttf",
+        isItalicVariant = true
+    ),
+    FN_ARAFAT_NOAKHALI_REGULAR(
+        displayName = "FN Arafat Noakhali",
+        fontResId = 0,
+        category = "Bengali",
+        composeFamily = FontFamily.Default,
+        sampleText = "আমি বাংলায় গান গাই",
+        weightLabel = "Regular",
+        styleHint = "Regular",
+        formatLabel = "TTF",
+        assetPath = "fonts/bengali/FNArafatNoakhali-Regular.ttf",
+        isItalicVariant = false
+    ),
+    FN_ARAFAT_NOAKHALI_ITALIC(
+        displayName = "FN Arafat Noakhali",
+        fontResId = 0,
+        category = "Bengali",
+        composeFamily = FontFamily.Default,
+        sampleText = "আমি বাংলায় গান গাই",
+        weightLabel = "Regular",
+        styleHint = "Italic",
+        formatLabel = "TTF",
+        assetPath = "fonts/bengali/FNArafatNoakhali-Italic.ttf",
+        isItalicVariant = true
+    ),
+    FN_SABINA_SHOROLIPI_REGULAR(
+        displayName = "FN Sabina Shorolipi Bangla Unicode",
+        fontResId = 0,
+        category = "Bengali",
+        composeFamily = FontFamily.Default,
+        sampleText = "আমি বাংলায় গান গাই",
+        weightLabel = "Regular",
+        styleHint = "Regular",
+        formatLabel = "TTF",
+        assetPath = "fonts/bengali/FN_ Sabina Shorolipi Bangla Unicode Regular.ttf",
+        isItalicVariant = false
+    ),
+    FN_SABINA_SHOROLIPI_ITALIC(
+        displayName = "FN Sabina Shorolipi Bangla Unicode",
+        fontResId = 0,
+        category = "Bengali",
+        composeFamily = FontFamily.Default,
+        sampleText = "আমি বাংলায় গান গাই",
+        weightLabel = "Regular",
+        styleHint = "Italic",
+        formatLabel = "TTF",
+        assetPath = "fonts/bengali/FN_ Sabina Shorolipi Bangla Unicode Italic.ttf",
+        isItalicVariant = true
+    ),
+    // Hindi / Devanagari Font Library — Full Unicode GSUB/GPOS (SIL OFL-1.1)
+    NOTO_SANS_DEVANAGARI("Noto Sans Devanagari", R.font.noto_sans_devanagari, "Hindi", NotoSansDevanagariFamily, "अ आ हिंदी संगीत मात्रा", "Regular", "Clean Sans"),
+    NOTO_SERIF_DEVANAGARI("Noto Serif Devanagari", R.font.noto_serif_devanagari, "Hindi", NotoSerifDevanagariFamily, "अ आ हिंदी संगीत मात्रा", "Regular", "Editorial Serif"),
+    MUKTA("Mukta", R.font.mukta, "Hindi", MuktaFamily, "अ आ हिंदी संगीत मात्रा", "Regular", "Balanced Sans"),
+    HIND("Hind", R.font.hind, "Hindi", HindFamily, "अ आ हिंदी संगीत मात्रा", "Regular", "Modern UI"),
+    TIRO_DEVANAGARI_HINDI("Tiro Devanagari Hindi", R.font.tiro_devanagari_hindi, "Hindi", TiroDevanagariHindiFamily, "अ आ हिंदी संगीत मात्रा", "Regular", "Classic Serif"),
+    YATRA_ONE("Yatra One", R.font.yatra_one, "Hindi", YatraOneFamily, "अ आ हिंदी संगीत मात्रा", "Regular", "Bold Display"),
+    ROZHA_ONE("Rozha One", R.font.rozha_one, "Hindi", RozhaOneFamily, "अ आ हिंदी संगीत मात्रा", "Regular", "Contrast Serif"),
+    KHAND("Khand", R.font.khand, "Hindi", KhandFamily, "अ आ हिंदी संगीत मात्रा", "Regular", "Condensed"),
+    KALAM("Kalam", R.font.kalam, "Hindi", KalamFamily, "अ आ हिंदी संगीत मात्रा", "Regular", "Handwritten"),
+    GOTU("Gotu", R.font.gotu, "Hindi", GotuFamily, "अ आ हिंदी संगीत मात्रा", "Regular", "Warm Display"),
+    // Curated TTF Expansion Pack (SIL OFL-1.1)
+    DM_SERIF_DISPLAY("DM Serif Display", R.font.dm_serif_display, "Cinematic", DmSerifDisplayFamily, "Aa Lyric", "Regular", "Editorial Serif", "TTF"),
+    FRAUNCES("Fraunces", R.font.fraunces, "Cinematic", FrauncesFamily, "Aa Lyric", "Regular", "Soft Serif", "TTF"),
+    PLUS_JAKARTA_SANS("Plus Jakarta Sans", R.font.plus_jakarta_sans, "Modern", PlusJakartaSansFamily, "Aa Lyric", "Regular", "Clean Geometric", "TTF"),
+    SORA("Sora", R.font.sora, "Modern", SoraFamily, "Aa Lyric", "Regular", "Tech Sans", "TTF"),
+    BANGERS("Bangers", R.font.bangers, "Bold", BangersFamily, "Aa Lyric", "Regular", "Comic Impact", "TTF"),
+    RUSSO_ONE("Russo One", R.font.russo_one, "Bold", RussoOneFamily, "Aa Lyric", "Regular", "Heavy Display", "TTF"),
+    ALEX_BRUSH("Alex Brush", R.font.alex_brush, "Handwritten", AlexBrushFamily, "Aa Lyric", "Regular", "Brush Script", "TTF"),
+    ALLURA("Allura", R.font.allura, "Handwritten", AlluraFamily, "Aa Lyric", "Regular", "Elegant Script", "TTF"),
+    ORBITRON("Orbitron", R.font.orbitron, "Decorative", OrbitronFamily, "Aa Lyric", "Regular", "Sci-Fi", "TTF"),
+    AUDIOWIDE("Audiowide", R.font.audiowide, "Decorative", AudiowideFamily, "Aa Lyric", "Regular", "Synthwave", "TTF"),
+    MONOTON("Monoton", R.font.monoton, "Decorative", MonotonFamily, "Aa Lyric", "Regular", "Neon Retro", "TTF"),
+    PERMANENT_MARKER("Permanent Marker", R.font.permanent_marker, "Handwritten", PermanentMarkerFamily, "Aa Lyric", "Regular", "Marker Brush", "TTF"),
+    // Bundled OpenType CFF (.otf) Font Pack (SIL OFL-1.1)
+    LEAGUE_SPARTAN("League Spartan", R.font.league_spartan, "OpenType OTF", LeagueSpartanOtfFamily, "Aa Lyric", "Bold", "Geometric Display", "OTF"),
+    JUNCTION("Junction", R.font.junction, "OpenType OTF", JunctionOtfFamily, "Aa Lyric", "Bold", "Humanist Sans", "OTF"),
+    OSTRICH_SANS("Ostrich Sans", R.font.ostrich_sans, "OpenType OTF", OstrichSansOtfFamily, "Aa Lyric", "Heavy", "Ultra Condensed", "OTF"),
+    SOURCE_SERIF_4("Source Serif 4", R.font.source_serif_4, "OpenType OTF", SourceSerif4OtfFamily, "Aa Lyric", "Regular", "Editorial Serif", "OTF"),
+    SOURCE_SANS_3("Source Sans 3", R.font.source_sans_3, "OpenType OTF", SourceSans3OtfFamily, "Aa Lyric", "Regular", "Studio Sans", "OTF"),
+    SOURCE_CODE_PRO("Source Code Pro", R.font.source_code_pro, "OpenType OTF", SourceCodeProOtfFamily, "Aa Lyric", "Regular", "Monospace", "OTF")
 }
 
 enum class TextAnimationStyle(

@@ -90,6 +90,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private var playbackTickerJob: Job? = null
     private var exportJob: Job? = null
     private var waveformJob: Job? = null
+    private var saveJob: Job? = null
 
     private val audioManager = AudioPlaybackManager(
         context = appContext,
@@ -141,7 +142,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun persistCurrentProject() {
         val snapshot = _uiState.value.project
-        viewModelScope.launch {
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(180L)
             storage.save(snapshot)
         }
     }
@@ -760,23 +763,45 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             }
                         }
                     }
-                    val ext = rawName.substringAfterLast('.', "ttf").lowercase()
-                        .takeIf { it == "ttf" || it == "otf" } ?: "ttf"
                     val baseDisplay = rawName.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9 _-]"), "").trim()
                         .ifBlank { "Custom Font" }
                     val fontsDir = File(appContext.filesDir, "custom_fonts").apply { mkdirs() }
                     val id = UUID.randomUUID().toString()
-                    val destFile = File(fontsDir, "font_${id.take(8)}.$ext")
+                    val tempFile = File(fontsDir, "font_${id.take(8)}.tmp")
                     cr.openInputStream(uri)?.use { input ->
-                        destFile.outputStream().use { output -> input.copyTo(output) }
+                        tempFile.outputStream().use { output -> input.copyTo(output) }
                     } ?: error("Unable to open font file")
+
+                    if (tempFile.length() < 12L) {
+                        tempFile.delete()
+                        error("Invalid or empty font file")
+                    }
+                    val header = ByteArray(4)
+                    tempFile.inputStream().use { it.read(header) }
+                    val isOtf = header[0] == 'O'.code.toByte() && header[1] == 'T'.code.toByte() &&
+                        header[2] == 'T'.code.toByte() && header[3] == 'O'.code.toByte()
+                    val isTtf = (header[0] == 0x00.toByte() && header[1] == 0x01.toByte() &&
+                        header[2] == 0x00.toByte() && header[3] == 0x00.toByte()) ||
+                        (header[0] == 't'.code.toByte() && header[1] == 'r'.code.toByte() &&
+                            header[2] == 'u'.code.toByte() && header[3] == 'e'.code.toByte()) ||
+                        (header[0] == 't'.code.toByte() && header[1] == 't'.code.toByte() &&
+                            header[2] == 'c'.code.toByte() && header[3] == 'f'.code.toByte())
+                    if (!isOtf && !isTtf) {
+                        tempFile.delete()
+                        error("Unsupported file — please select a valid .ttf or .otf font")
+                    }
+                    val ext = if (isOtf) "otf" else "ttf"
+                    val destFile = File(fontsDir, "font_${id.take(8)}.$ext")
+                    if (!tempFile.renameTo(destFile)) {
+                        tempFile.copyTo(destFile, overwrite = true)
+                        tempFile.delete()
+                    }
 
                     // Validate typeface loads cleanly on Android
                     val parsed = android.graphics.Typeface.createFromFile(destFile)
-                        ?: error("Unsupported font format")
-                    if (parsed == android.graphics.Typeface.DEFAULT && destFile.length() < 100L) {
+                    if (parsed == null) {
                         destFile.delete()
-                        error("Invalid font file")
+                        error("Unsupported font format")
                     }
                     ImportedFontRecord(
                         id = id,

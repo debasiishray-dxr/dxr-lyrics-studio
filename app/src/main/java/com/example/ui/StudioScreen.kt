@@ -434,7 +434,8 @@ private fun StudioInspectorPane(
                     activePreviewPresetId = uiState.previewPresetId,
                     onPreviewKineticPreset = viewModel::previewKineticPreset,
                     onApplyKineticPreset = viewModel::applyKineticPreset,
-                    onClearPresetPreview = viewModel::clearPresetPreview
+                    onClearPresetPreview = viewModel::clearPresetPreview,
+                    isMainPlaying = uiState.isPlaying
                 )
 
                 InspectorTab.COLORS_FRAMES -> ColorsFramesInspectorTab(
@@ -471,7 +472,8 @@ private fun StudioInspectorPane(
                     onUpdateAudioSettings = viewModel::updateAudioReactiveSettings,
                     onTriggerBeatPulse = viewModel::triggerManualBeatPulse,
                     onDisableAll = viewModel::disableAllEffects,
-                    onClearAll = viewModel::clearAllEffects
+                    onClearAll = viewModel::clearAllEffects,
+                    isMainPlaying = uiState.isPlaying
                 )
 
                 InspectorTab.EXPORT -> ExportInspectorTab(

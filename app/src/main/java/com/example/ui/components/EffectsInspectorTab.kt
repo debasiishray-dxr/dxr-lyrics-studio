@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -28,8 +29,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -69,7 +70,8 @@ fun EffectsInspectorTab(
     onUpdateAudioSettings: ((AudioReactiveSettings) -> AudioReactiveSettings) -> Unit,
     onTriggerBeatPulse: () -> Unit,
     onDisableAll: () -> Unit,
-    onClearAll: () -> Unit
+    onClearAll: () -> Unit,
+    isMainPlaying: Boolean = false
 ) {
     var activeSubTab by remember { mutableIntStateOf(0) } // 0=Particles, 1=Visual FX
     var selectedCategory by remember { mutableStateOf(ParticleCategory.ATMOSPHERIC) }
@@ -77,19 +79,25 @@ fun EffectsInspectorTab(
     val hasRealAudio = project.audio.hasRealAudioAnalysis
     val ar = effects.audioReactive
 
-    // Shared looping clock driving real animated thumbnails for the currently visible section only
+    // Shared looping clock (~20fps) driving real animated thumbnails for the currently visible section only;
+    // pauses during main-stage playback to avoid competing with 60fps preview rendering.
     var previewTimeMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(activeSubTab, selectedCategory) {
-        val startNanos = withFrameNanos { it }
+    LaunchedEffect(activeSubTab, selectedCategory, isMainPlaying) {
+        if (isMainPlaying) return@LaunchedEffect
+        val startMs = SystemClock.elapsedRealtime() - previewTimeMs
         while (true) {
-            withFrameNanos { frameNanos ->
-                previewTimeMs = ((frameNanos - startNanos) / 1_000_000L).coerceAtLeast(0L)
-            }
+            previewTimeMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
+            delay(48L)
         }
     }
 
+    val previewSpectrum = remember { FloatArray(16) }
     val previewAudio = remember(previewTimeMs, ar, project.audio.uriString) {
-        resolveAudioFrameMetrics(previewTimeMs % project.totalDurationMs.coerceAtLeast(4000L), project)
+        resolveAudioFrameMetrics(
+            timestampMs = previewTimeMs % project.totalDurationMs.coerceAtLeast(4000L),
+            project = project,
+            outSpectrum = previewSpectrum
+        )
     }
 
     Column(

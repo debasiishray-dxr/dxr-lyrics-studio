@@ -254,13 +254,14 @@ private fun sampleInterpolatedCurve(curve: List<Float>, normPos: Float): Float {
 
 fun resolveAudioFrameMetrics(
     timestampMs: Long,
-    project: LyricProjectState
+    project: LyricProjectState,
+    outSpectrum: FloatArray? = null
 ): AudioFrameMetrics {
     val audio = project.audio
     val settings = project.effects.audioReactive
     val sens = settings.globalSensitivity.coerceIn(0.2f, 2.0f)
     val useRealAudio = settings.syncMode == AudioSyncMode.AUTO_AUDIO && audio.hasRealAudioAnalysis
-    val spectrum = FloatArray(16)
+    val spectrum = if (outSpectrum != null && outSpectrum.size >= 16) outSpectrum else FloatArray(16)
 
     if (useRealAudio) {
         val duration = project.totalDurationMs.coerceAtLeast(1000L).toFloat()

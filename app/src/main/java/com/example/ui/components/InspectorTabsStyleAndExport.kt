@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,10 +49,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.loadAssetComposeFontFamily
 import com.example.engine.LyricFontCache
 import com.example.model.AsteriskHighlightConfig
 import com.example.model.BUILT_IN_COLOR_PRESETS
@@ -102,7 +109,8 @@ fun FontsStyleInspectorTab(
     activePreviewPresetId: String? = null,
     onPreviewKineticPreset: (KineticAnimationPreset) -> Unit = {},
     onApplyKineticPreset: (KineticAnimationPreset) -> Unit = {},
-    onClearPresetPreview: () -> Unit = {}
+    onClearPresetPreview: () -> Unit = {},
+    isMainPlaying: Boolean = false
 ) {
     val typo = project.typography
     var activePicker by remember { mutableStateOf<ColorTarget?>(null) }
@@ -209,7 +217,8 @@ fun FontsStyleInspectorTab(
             onPreviewPreset = onPreviewKineticPreset,
             onApplyPreset = onApplyKineticPreset,
             onClearPreview = onClearPresetPreview,
-            onOpenCustomControls = { customExpandTrigger += 1 }
+            onOpenCustomControls = { customExpandTrigger += 1 },
+            isMainPlaying = isMainPlaying
         )
 
         // Kinetic Typography Engine (Additive Entrance / Continuous / Exit across Line / Word / Char)
@@ -219,7 +228,7 @@ fun FontsStyleInspectorTab(
             externalExpandTrigger = customExpandTrigger
         )
 
-        // Primary Bundled Google Font Picker (38 fonts + categories + custom .ttf/.otf import)
+        // Primary Bundled Font Picker (70 fonts: 62 TTF + 8 OTF + categories + custom .ttf/.otf import)
         FontSelectorRow(
             title = "Primary Lyric Font",
             selectedFont = typo.primaryFont,
@@ -443,6 +452,7 @@ private fun FontSelectorRow(
     onRemoveImported: (ImportedFontRecord) -> Unit,
     tagPrefix: String
 ) {
+    val context = LocalContext.current
     val categories = remember {
         listOf("All") + LyricFont.entries.map { it.category }.distinct()
     }
@@ -513,8 +523,9 @@ private fun FontSelectorRow(
                             modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
                         ) {
                             Column {
+                                val extBadge = if (rec.filePath.endsWith(".otf", ignoreCase = true)) "OTF" else "TTF"
                                 Text(rec.displayName, style = MaterialTheme.typography.labelMedium)
-                                Text("Custom Font", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                Text("Custom $extBadge", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                             }
                             Icon(
                                 imageVector = Icons.Filled.Close,
@@ -531,19 +542,38 @@ private fun FontSelectorRow(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            filteredFonts.forEach { font ->
+            items(
+                items = filteredFonts,
+                key = { it.name }
+            ) { font ->
                 val selected = activeCustomFontPath == null && selectedFont == font
+                val isIndic = font.category == "Bengali" || font.category == "Hindi"
+                val previewFamily = remember(font) {
+                    val path = font.assetPath
+                    if (!path.isNullOrBlank()) {
+                        loadAssetComposeFontFamily(
+                            context = context,
+                            assetPath = path,
+                            style = if (font.isItalicVariant) FontStyle.Italic else FontStyle.Normal
+                        )
+                    } else {
+                        font.composeFamily
+                    }
+                }
+                val metaText = remember(font) {
+                    if (font.styleHint.isNotBlank()) "${font.styleHint} • ${font.formatLabel}"
+                    else "${font.category} • ${font.formatLabel}"
+                }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = if (selected) MaterialTheme.colorScheme.primaryContainer
                     else MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier
+                        .widthIn(min = if (isIndic) 172.dp else 112.dp, max = 240.dp)
                         .border(
                             width = if (selected) 1.5.dp else 1.dp,
                             color = if (selected) MaterialTheme.colorScheme.primary
@@ -554,26 +584,46 @@ private fun FontSelectorRow(
                         .testTag("${tagPrefix}_${font.name.lowercase()}")
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
                             text = font.sampleText,
                             style = TextStyle(
-                                fontFamily = font.composeFamily,
-                                fontSize = 18.sp,
+                                fontFamily = previewFamily,
+                                fontSize = if (isIndic) 17.sp else 18.sp,
+                                lineHeight = if (isIndic) 26.sp else 22.sp,
                                 color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = "Selected font",
+                                    modifier = Modifier.size(12.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                text = font.displayName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        )
+                        }
                         Text(
-                            text = font.displayName,
+                            text = metaText,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = font.category,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f)
+                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f),
+                            maxLines = 1
                         )
                     }
                 }

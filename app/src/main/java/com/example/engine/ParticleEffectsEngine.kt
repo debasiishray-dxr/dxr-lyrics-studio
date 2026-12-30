@@ -3,8 +3,11 @@ package com.example.engine
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -28,6 +31,55 @@ private class ParticleScratch {
     val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     val path = Path()
     val rect = RectF()
+    val glowMatrix = Matrix()
+    val unitGlowShader = RadialGradient(0f, 0f, 1f, Color.WHITE, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+    private val colorFilterCache = HashMap<Int, PorterDuffColorFilter>(64)
+    val electricX = FloatArray(28)
+    val electricY = FloatArray(28)
+    var thumbBgShader: LinearGradient? = null
+    var thumbW = -1f
+    var thumbH = -1f
+    var thumbTop = 0
+    var thumbBot = 0
+
+    fun getTintFilter(colorArgb: Int): PorterDuffColorFilter {
+        // Quantize RGB slightly when cache grows large to bound memory deterministically
+        val existing = colorFilterCache[colorArgb]
+        if (existing != null) return existing
+        if (colorFilterCache.size >= 192) {
+            colorFilterCache.clear()
+        }
+        val created = PorterDuffColorFilter(colorArgb, PorterDuff.Mode.SRC_IN)
+        colorFilterCache[colorArgb] = created
+        return created
+    }
+
+    fun getThumbShader(w: Float, h: Float, topCol: Int, botCol: Int): LinearGradient {
+        val existing = thumbBgShader
+        if (existing != null && thumbW == w && thumbH == h && thumbTop == topCol && thumbBot == botCol) {
+            return existing
+        }
+        val created = LinearGradient(0f, 0f, w, h, topCol, botCol, Shader.TileMode.CLAMP)
+        thumbBgShader = created
+        thumbW = w
+        thumbH = h
+        thumbTop = topCol
+        thumbBot = botCol
+        return created
+    }
+
+    fun drawRadialGlow(canvas: Canvas, x: Float, y: Float, radius: Float, colorRgb: Int, alpha01: Float) {
+        val a = (alpha01.coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255)
+        if (a <= 0 || radius <= 0.5f) return
+        val rgb = 0xFF000000.toInt() or (colorRgb and 0x00FFFFFF)
+        glowMatrix.setScale(radius, radius)
+        glowMatrix.postTranslate(x, y)
+        unitGlowShader.setLocalMatrix(glowMatrix)
+        glowPaint.shader = unitGlowShader
+        glowPaint.colorFilter = getTintFilter(rgb)
+        glowPaint.alpha = a
+        canvas.drawCircle(x, y, radius, glowPaint)
+    }
 }
 
 private val threadLocalParticleScratch = ThreadLocal<ParticleScratch>()
@@ -74,15 +126,20 @@ private fun wrap01(v: Float): Float {
     return if (m < 0f) m + 1f else m
 }
 
-private fun directionVector(dir: EffectDirection, hAngle: Float): Pair<Float, Float> = when (dir) {
-    EffectDirection.UP -> 0f to -1f
-    EffectDirection.DOWN -> 0f to 1f
-    EffectDirection.LEFT -> -1f to 0f
-    EffectDirection.RIGHT -> 1f to 0f
-    EffectDirection.RADIAL_OUT -> cos(hAngle) to sin(hAngle)
-    EffectDirection.RADIAL_IN -> -cos(hAngle) to -sin(hAngle)
-    EffectDirection.SWIRL -> cos(hAngle) to sin(hAngle)
-    EffectDirection.OMNIDIRECTIONAL -> cos(hAngle) to sin(hAngle)
+private fun dirX(dir: EffectDirection, hAngle: Float): Float = when (dir) {
+    EffectDirection.UP, EffectDirection.DOWN -> 0f
+    EffectDirection.LEFT -> -1f
+    EffectDirection.RIGHT -> 1f
+    EffectDirection.RADIAL_OUT, EffectDirection.SWIRL, EffectDirection.OMNIDIRECTIONAL -> cos(hAngle)
+    EffectDirection.RADIAL_IN -> -cos(hAngle)
+}
+
+private fun dirY(dir: EffectDirection, hAngle: Float): Float = when (dir) {
+    EffectDirection.UP -> -1f
+    EffectDirection.DOWN -> 1f
+    EffectDirection.LEFT, EffectDirection.RIGHT -> 0f
+    EffectDirection.RADIAL_OUT, EffectDirection.SWIRL, EffectDirection.OMNIDIRECTIONAL -> sin(hAngle)
+    EffectDirection.RADIAL_IN -> -sin(hAngle)
 }
 
 /**
@@ -130,7 +187,7 @@ fun drawParticleEffectThumbnail(
         ParticleCategory.MUSIC_RHYTHM -> 0xFF19122B.toInt() to 0xFF0D0B14.toInt()
         ParticleCategory.CINEMATIC -> 0xFF19171A.toInt() to 0xFF0B0B0F.toInt()
     }
-    s.paint.shader = LinearGradient(0f, 0f, w, h, topCol, botCol, Shader.TileMode.CLAMP)
+    s.paint.shader = s.getThumbShader(w, h, topCol, botCol)
     canvas.drawRect(0f, 0f, w, h, s.paint)
     s.paint.shader = null
 
@@ -209,9 +266,7 @@ private fun renderSingleParticleEffect(
 private fun drawGlowCircle(canvas: Canvas, x: Float, y: Float, r: Float, color: Int, alpha: Float, glowStrength: Float, s: ParticleScratch) {
     if (glowStrength > 0.05f && r > 0.5f) {
         val gr = r * (2.2f + glowStrength * 2.8f)
-        s.glowPaint.shader = RadialGradient(x, y, gr, withAlpha(color, alpha * glowStrength * 0.55f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        canvas.drawCircle(x, y, gr, s.glowPaint)
-        s.glowPaint.shader = null
+        s.drawRadialGlow(canvas, x, y, gr, color, alpha * glowStrength * 0.55f)
     }
     s.paint.color = withAlpha(color, alpha)
     canvas.drawCircle(x, y, r.coerceAtLeast(0.6f), s.paint)
@@ -225,7 +280,8 @@ private fun drawFloatingDust(
     for (i in 0 until count) {
         val r0 = hash01(fx.seed, i, 0); val r1 = hash01(fx.seed, i, 1); val r2 = hash01(fx.seed, i, 2)
         val angle = r2 * 2f * PI.toFloat()
-        val (dx, dy) = directionVector(fx.direction, angle)
+        val dx = dirX(fx.direction, angle)
+        val dy = dirY(fx.direction, angle)
         val vel = 0.04f + r2 * 0.07f * (0.4f + randAmt * 0.8f)
         val px = wrap01(r0 + dx * tSec * vel + sin(tSec * (0.5f + r1) + i) * 0.025f * randAmt)
         val py = wrap01(r1 + dy * tSec * vel + cos(tSec * (0.4f + r0) + i) * 0.02f * randAmt)
@@ -245,7 +301,9 @@ private fun drawBokehOrOrbs(
     val cx = w * 0.5f; val cy = h * 0.5f
     for (i in 0 until count) {
         val r0 = hash01(fx.seed, i, 0); val r1 = hash01(fx.seed, i, 1); val r2 = hash01(fx.seed, i, 2)
-        val (dx, dy) = directionVector(fx.direction, r2 * 2f * PI.toFloat())
+        val angle = r2 * 2f * PI.toFloat()
+        val dx = dirX(fx.direction, angle)
+        val dy = dirY(fx.direction, angle)
         val vel = 0.025f + r2 * 0.045f
         val x = cx + (wrap01(r0 + dx * tSec * vel + sin(tSec * 0.4f + i) * 0.03f * randAmt) - 0.5f) * w * spread
         val y = cy + (wrap01(r1 + dy * tSec * vel + cos(tSec * 0.35f + i) * 0.03f * randAmt) - 0.5f) * h * spread
@@ -253,9 +311,7 @@ private fun drawBokehOrOrbs(
         val r = (baseR * (0.55f + r2 * 0.9f) * pulse * reactiveScale).coerceAtLeast(2f)
         val col = mixColor(fx.colorArgb, fx.accentColorArgb, r0)
         if (brightCore) {
-            s.glowPaint.shader = RadialGradient(x, y, r * 2.1f, withAlpha(col, alpha * (0.5f + fx.glowStrength * 0.5f)), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-            canvas.drawCircle(x, y, r * 2.1f, s.glowPaint)
-            s.glowPaint.shader = null
+            s.drawRadialGlow(canvas, x, y, r * 2.1f, col, alpha * (0.5f + fx.glowStrength * 0.5f))
             s.paint.color = withAlpha(0xFFFFFFFF.toInt(), alpha * 0.9f)
             canvas.drawCircle(x, y, r * 0.32f, s.paint)
         } else {
@@ -279,9 +335,7 @@ private fun drawAmbientGlow(
         val y = h * (0.5f + sin(phase * 0.8f + r1 * 2f) * 0.36f * spread)
         val rad = minDim * (0.34f + r1 * 0.28f) * fx.sizeScale.coerceIn(0.4f, 1.8f) * reactiveScale
         val col = mixColor(fx.colorArgb, fx.accentColorArgb, (i % 3) / 2f)
-        s.glowPaint.shader = RadialGradient(x, y, rad, withAlpha(col, alpha * (0.45f + fx.glowStrength * 0.45f)), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        canvas.drawCircle(x, y, rad, s.glowPaint)
-        s.glowPaint.shader = null
+        s.drawRadialGlow(canvas, x, y, rad, col, alpha * (0.45f + fx.glowStrength * 0.45f))
     }
 }
 
@@ -296,9 +350,7 @@ private fun drawLightLeaks(
         val y = h * (0.2f + r0 * 0.6f + cos(tSec * 0.3f + i) * 0.14f)
         val rad = minDim * (0.48f + r0 * 0.32f) * fx.sizeScale.coerceIn(0.5f, 1.8f) * reactiveScale
         val col = if (i % 2 == 0) fx.colorArgb else fx.accentColorArgb
-        s.glowPaint.shader = RadialGradient(x, y, rad, withAlpha(col, alpha * 0.65f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        canvas.drawCircle(x, y, rad, s.glowPaint)
-        s.glowPaint.shader = null
+        s.drawRadialGlow(canvas, x, y, rad, col, alpha * 0.65f)
     }
 }
 
@@ -404,7 +456,8 @@ private fun drawSparks(
     for (i in 0 until count) {
         val r0 = hash01(fx.seed, i, 0); val r1 = hash01(fx.seed, i, 1); val r2 = hash01(fx.seed, i, 2)
         val angle = r2 * 2f * PI.toFloat()
-        val (dx, dy) = directionVector(fx.direction, angle)
+        val dx = dirX(fx.direction, angle)
+        val dy = dirY(fx.direction, angle)
         val life = wrap01(r1 + tSec * (0.55f + r2 * 0.65f))
         val fade = sin(life * PI.toFloat())
         val px = wrap01(r0 + dx * life * 0.8f + sin(life * 8f + i) * 0.03f * randAmt)
@@ -428,8 +481,8 @@ private fun drawElectricParticles(
     val stepKey = (tSec * 14f).toInt()
     s.strokePaint.strokeCap = Paint.Cap.ROUND
     val nodes = min(count, 28)
-    val ptsX = FloatArray(nodes)
-    val ptsY = FloatArray(nodes)
+    val ptsX = s.electricX
+    val ptsY = s.electricY
     for (i in 0 until nodes) {
         val r0 = hash01(fx.seed + stepKey / 2, i, 0); val r1 = hash01(fx.seed + stepKey / 2, i, 1)
         ptsX[i] = cx + (r0 - 0.5f) * w * spread * 0.9f
@@ -614,9 +667,7 @@ private fun drawBassImpact(
 ) {
     val bass = (audio.bass * 0.55f + audio.beatPulse * 0.85f) * fx.audioSensitivity
     val shockR = minDim * (0.14f + bass * 0.42f) * spread
-    s.glowPaint.shader = RadialGradient(cx, cy, shockR * 1.4f, withAlpha(fx.colorArgb, alpha * bass.coerceIn(0f, 0.85f) * 0.5f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-    canvas.drawCircle(cx, cy, shockR * 1.4f, s.glowPaint)
-    s.glowPaint.shader = null
+    s.drawRadialGlow(canvas, cx, cy, shockR * 1.4f, fx.colorArgb, alpha * bass.coerceIn(0f, 0.85f) * 0.5f)
     s.strokePaint.strokeWidth = max(2f, sizeUnit * (0.9f + bass * 1.2f))
     s.strokePaint.color = withAlpha(fx.accentColorArgb, alpha * bass.coerceIn(0.15f, 1f))
     canvas.drawCircle(cx, cy, shockR, s.strokePaint)
@@ -640,9 +691,7 @@ private fun drawSmokeOrFog(
         val y = yNorm * h
         val r = (baseR * (0.65f + r2 * 0.9f)).coerceAtLeast(12f)
         val col = mixColor(fx.colorArgb, fx.accentColorArgb, r2 * 0.6f)
-        s.glowPaint.shader = RadialGradient(x, y, r, withAlpha(col, alpha * 0.55f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        canvas.drawCircle(x, y, r, s.glowPaint)
-        s.glowPaint.shader = null
+        s.drawRadialGlow(canvas, x, y, r, col, alpha * 0.55f)
     }
 }
 

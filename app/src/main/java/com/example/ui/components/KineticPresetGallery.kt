@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,8 +29,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -56,7 +57,8 @@ internal fun PrebuiltKineticPresetsSection(
     onPreviewPreset: (KineticAnimationPreset) -> Unit,
     onApplyPreset: (KineticAnimationPreset) -> Unit,
     onClearPreview: () -> Unit,
-    onOpenCustomControls: () -> Unit
+    onOpenCustomControls: () -> Unit,
+    isMainPlaying: Boolean = false
 ) {
     val activeAppliedPreset = remember(kinetic.activePresetId) {
         findKineticPresetById(kinetic.activePresetId)
@@ -79,14 +81,15 @@ internal fun PrebuiltKineticPresetsSection(
         PREBUILT_KINETIC_PRESETS.filter { it.category == selectedCategory }
     }
 
-    // Shared looping clock driving real KineticTypographyEngine thumbnails for only the visible category
+    // Shared looping clock (~20fps) driving real KineticTypographyEngine thumbnails for only the visible category;
+    // pauses during main-stage playback to avoid competing with 60fps preview rendering.
     var previewTimeMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(selectedCategory) {
-        val startNanos = withFrameNanos { it }
+    LaunchedEffect(selectedCategory, isMainPlaying) {
+        if (isMainPlaying) return@LaunchedEffect
+        val startMs = SystemClock.elapsedRealtime() - previewTimeMs
         while (true) {
-            withFrameNanos { frameNanos ->
-                previewTimeMs = ((frameNanos - startNanos) / 1_000_000L).coerceAtLeast(0L)
-            }
+            previewTimeMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
+            delay(48L)
         }
     }
 

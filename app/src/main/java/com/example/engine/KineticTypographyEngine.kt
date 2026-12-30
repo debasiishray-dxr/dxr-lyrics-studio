@@ -37,6 +37,8 @@ private class KineticScratch {
 }
 
 private val threadLocalKineticScratch = ThreadLocal<KineticScratch>()
+private val BLUR_GHOST_OFFSETS = floatArrayOf(-1f, -0.5f, 0.5f, 1f)
+private val BLUR_GHOST_ALPHAS = floatArrayOf(0.14f, 0.24f, 0.24f, 0.14f)
 
 private fun kineticScratch(): KineticScratch {
     var s = threadLocalKineticScratch.get()
@@ -372,13 +374,11 @@ private fun drawUnitWithEffects(
 ) {
     // 1. Optional multi-pass directional blur trail (used by BLUR_REVEAL & BLUR_DISSOLVE)
     if (transform.blurSpreadPx > 1.0f) {
-        val offsets = floatArrayOf(-1f, -0.5f, 0.5f, 1f)
-        val alphas = floatArrayOf(0.14f, 0.24f, 0.24f, 0.14f)
-        for (i in offsets.indices) {
-            val ghostAlpha = transform.alpha * alphas[i]
+        for (i in BLUR_GHOST_OFFSETS.indices) {
+            val ghostAlpha = transform.alpha * BLUR_GHOST_ALPHAS[i]
             if (ghostAlpha <= 0.008f) continue
             canvas.save()
-            canvas.translate(transform.dx + offsets[i] * transform.blurSpreadPx, transform.dy)
+            canvas.translate(transform.dx + BLUR_GHOST_OFFSETS[i] * transform.blurSpreadPx, transform.dy)
             canvas.rotate(transform.rotationDeg, pivotX, pivotY)
             canvas.scale(transform.scaleX, transform.scaleY, pivotX, pivotY)
             scratch.paint.set(basePaint)

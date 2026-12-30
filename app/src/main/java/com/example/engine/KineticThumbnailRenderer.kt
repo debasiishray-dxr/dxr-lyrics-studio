@@ -18,6 +18,24 @@ private class ThumbnailScratch {
     val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     val primaryPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bgShaderCache = HashMap<Long, LinearGradient>(8)
+    private val glowShaderCache = HashMap<Long, RadialGradient>(16)
+
+    fun getBgShader(w: Float, h: Float, top: Int, bot: Int, catOrdinal: Int): LinearGradient {
+        val key = (catOrdinal.toLong() shl 32) xor (w.toInt().toLong() shl 16) xor h.toInt().toLong()
+        return bgShaderCache.getOrPut(key) {
+            if (bgShaderCache.size > 24) bgShaderCache.clear()
+            LinearGradient(0f, 0f, w, h, top, bot, Shader.TileMode.CLAMP)
+        }
+    }
+
+    fun getGlowShader(w: Float, h: Float, glowColor: Int): RadialGradient {
+        val key = (glowColor.toLong() shl 20) xor (w.toInt().toLong() shl 10) xor h.toInt().toLong()
+        return glowShaderCache.getOrPut(key) {
+            if (glowShaderCache.size > 32) glowShaderCache.clear()
+            RadialGradient(w * 0.5f, h * 0.5f, w * 0.55f, glowColor, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        }
+    }
 }
 
 private val threadLocalThumbnailScratch = ThreadLocal<ThumbnailScratch>()
@@ -61,21 +79,13 @@ fun drawKineticPresetThumbnail(
     }
     val accentArgb = preset.glowColorArgb ?: defaultAccent
 
-    scratch.bgPaint.shader = LinearGradient(
-        0f, 0f, w, h,
-        bgTop, bgBottom,
-        Shader.TileMode.CLAMP
-    )
+    scratch.bgPaint.shader = scratch.getBgShader(w, h, bgTop, bgBottom, preset.category.ordinal)
     canvas.drawRect(0f, 0f, w, h, scratch.bgPaint)
     scratch.bgPaint.shader = null
 
     val glowAlpha = if (preset.glowColorArgb != null) 0x3D else 0x22
     val glowColor = (glowAlpha shl 24) or (accentArgb and 0x00FFFFFF)
-    scratch.glowPaint.shader = RadialGradient(
-        w * 0.5f, h * 0.5f, w * 0.55f,
-        glowColor, Color.TRANSPARENT,
-        Shader.TileMode.CLAMP
-    )
+    scratch.glowPaint.shader = scratch.getGlowShader(w, h, glowColor)
     canvas.drawRect(0f, 0f, w, h, scratch.glowPaint)
     scratch.glowPaint.shader = null
 

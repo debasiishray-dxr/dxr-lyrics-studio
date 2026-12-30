@@ -1,52 +1,128 @@
-DXR Lyric Studio — Bundled Font Licences & Notices (Phase 2.5 Additions)
-==========================================================================
+DXR Lyric Studio — Bundled Font Licences & Notices
+==================================================
 
-The following Bengali and Devanagari (Hindi) font families are bundled under
-res/font/ from Google Fonts and are licensed under the SIL Open Font License,
-Version 1.1 (OFL-1.1).
+All bundled Devanagari (Hindi) font families under app/src/main/res/font/
+contain full Unicode Devanagari glyph sets with OpenType GSUB/GPOS shaping
+tables under the SIL Open Font License, Version 1.1 (OFL-1.1).
 
-Bengali Fonts
--------------
-1. Noto Sans Bengali (app/src/main/res/font/noto_sans_bengali.ttf)
-   Copyright: The Noto Project Authors (Google LLC)
-   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+The 14 Bengali font files under app/src/main/assets/fonts/bengali/ are
+repository-supplied assets whose embedded font name tables carry proprietary
+"All Rights Reserved" terms from FontBD / Fontbd Type Foundry and Banglakshar
+Bangla Type Foundry (BAN). Verify commercial redistribution/embedding rights
+with the respective foundries before public release.
 
-2. Noto Serif Bengali (app/src/main/res/font/noto_serif_bengali.ttf)
-   Copyright: The Noto Project Authors (Google LLC)
-   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+Bengali Fonts (14 uploaded repository assets in app/src/main/assets/fonts/bengali/)
+-----------------------------------------------------------------------------------
+NOTE: All 14 files contain full Bengali Unicode coverage (78-79 codepoints in
+U+0980-U+09FF, Danda U+0964/U+0965, ZWJ/ZWNJ) with OpenType GSUB (beng, bng2)
+and GPOS shaping tables.
 
-3. Hind Siliguri (app/src/main/res/font/hind_siliguri.ttf)
-   Copyright: The Hind Siliguri Project Authors (Indian Type Foundry)
-   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+1-2. FN Ahasan Nilanjona Unicode — Regular & Italic
+     Files: FN Ahasan Nilanjona Unicode.otf (158,364 B), FN Ahasan Nilanjona Unicode Italic.otf (166,024 B)
+     Internal format: TrueType outlines (0x00010000) in .otf container with GSUB/GPOS
+     Designer: Ahasan Habib Nihal | Manufacturer: FontBD Type Foundry (https://fontbd.com)
+     Copyright: FN Ahasan Nilanjona © All Rights Reserved by Fontbd Type Foundry
+     License / Restrictions: Proprietary — embedded license prohibits modifying, distributing,
+       editing, forging, or selling; requires attribution to FontBD Type Foundry.
+     Terms URL: https://fontbd.com/UserCondition.php | OS/2 fsType: 0x0000
 
-4. Anek Bangla (app/src/main/res/font/anek_bangla.ttf)
-   Copyright: The Anek Project Authors (Ek Type)
-   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+3-4. BAN Mahfuz Maruf (filenames: FN Mahfuz Maruf.ttf & Italic) — Regular & Italic
+     Files: FN Mahfuz Maruf.ttf (104,436 B), FN Mahfuz Maruf Italic.ttf (109,216 B)
+     Internal format: TrueType (.ttf) with GSUB/GPOS
+     Designer: Mahfuz Maruf and Md. Mahin Mahmud Dipro
+     Manufacturer: Banglakshar Bangla Type Foundry(BAN) (www.banglafontfoundry.com)
+     Copyright: All Rights Reserved by Banglakshar Bangla Type Foundry(BAN)
+     License / Restrictions: Proprietary — embedded license prohibits modifying, distributing,
+       editing, forging, or selling; requires attribution in commercial design/product detail.
+     Terms URL: https://www.বাংলাক্ষর.বাংলা/p/terms-and-conditions.html | OS/2 fsType: 0x0004 (Preview & Print)
 
-5. Baloo Da 2 (app/src/main/res/font/baloo_da_2.ttf)
-   Copyright: The Baloo 2 Project Authors (Ek Type)
-   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+5-8. FN Mahin Jatiyo Bangla — Regular, Italic, Condensed Regular, Condensed Italic
+     Files:
+       - FN Mahin Jatiyo Bangla Regular.ttf (89,856 B, wt=600, wd=4)
+       - FN Mahin Jatiyo Bangla Italic.ttf (96,692 B, wt=600, wd=4)
+       - FN Mahin Jatiyo Bangla Condensed Regular.ttf (89,972 B, wt=500, wd=3)
+       - FN Mahin Jatiyo Bangla Condensed Italic.ttf (96,720 B, wt=500, wd=3)
+     Internal format: TrueType (.ttf) with GSUB/GPOS
+     Designer: Md. Mahin Mahmud Dipro
+     Manufacturer: Banglakshar Bangla Type Foundry (BAN) (https://www.xn--54b2bwdsai5a8bc0l.xn--54b7fta0cc)
+     Copyright: All Rights Reserved by Banglakshar Bangla Type Foundry (BAN)
+     License / Restrictions: Proprietary — embedded license prohibits modifying, distributing,
+       editing, forging, or selling; requires attribution and acceptance of foundry terms.
+     Terms URL: https://www.xn--54b2bwdsai5a8bc0l.xn--54b7fta0cc//p/terms-and-conditions.html | OS/2 fsType: 0x0000
 
-Hindi / Devanagari Fonts
-------------------------
-6. Noto Sans Devanagari (app/src/main/res/font/noto_sans_devanagari.ttf)
-   Copyright: The Noto Project Authors (Google LLC)
-   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+9-10. FN Mahin Sameya Unicode — Regular & Italic
+      Files: FN Mahin Sameya Unicode.ttf (206,172 B), FN Mahin Sameya Unicode Italic.ttf (226,468 B)
+      Internal format: TrueType (.ttf) with GSUB/GPOS
+      Designer: Mahin Mahmud Dipro (Developed by HM Mahfuj)
+      Manufacturer: Fontbd Type Foundry (https://fontbd.com)
+      Copyright: © All Rights Reserved by Fontbd Type Foundry
+      License / Restrictions: Proprietary — embedded license prohibits modifying, distributing,
+        editing, forging, or selling; requires attribution to Fontbd Type Foundry.
+      Terms URL: https://fontbd.com/UserCondition.php | OS/2 fsType: 0x0000
 
-7. Noto Serif Devanagari (app/src/main/res/font/noto_serif_devanagari.ttf)
-   Copyright: The Noto Project Authors (Google LLC)
-   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+11-12. FN Arafat Noakhali — Regular & Italic
+       Files: FNArafatNoakhali-Regular.ttf (188,328 B), FNArafatNoakhali-Italic.ttf (193,708 B)
+       Internal format: TrueType (.ttf) with GSUB/GPOS
+       Designer: Arafat Hossain (Developed by Samsur Rahman)
+       Manufacturer: Fontbd Type Foundry (https://fontbd.com/)
+       Copyright: © All Rights Reserved by Fontbd Type Foundry
+       License / Restrictions: Proprietary — embedded license prohibits modifying, distributing,
+         editing, forging, or selling; requires attribution to Fontbd Type Foundry.
+       Terms URL: https://fontbd.com/eula/ | OS/2 fsType: 0x0000
 
-8. Mukta (app/src/main/res/font/mukta.ttf)
-   Copyright: The Mukta Project Authors (Ek Type)
-   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+13-14. FN Sabina Shorolipi Bangla Unicode — Regular & Italic
+       Files: FN_ Sabina Shorolipi Bangla Unicode Regular.ttf (117,564 B), FN_ Sabina Shorolipi Bangla Unicode Italic.ttf (123,272 B)
+       Note: Raw internal family name contains a stray ZWJ (U+200D) between "FN " and "Sabina";
+             display name in app strips the stray ZWJ cleanly.
+       Internal format: TrueType (.ttf) with GSUB/GPOS
+       Designer: Farid & Sabina Akter
+       Manufacturer: FontBD Type Foundry (https://fontbd.com)
+       Copyright: FN Sabina Shorolipi Bangla © All Rights Reserved by Fontbd Type Foundry
+       License / Restrictions: Proprietary — embedded license prohibits modifying, distributing,
+         editing, forging, or selling; requires attribution to FontBD Type Foundry.
+       Terms URL: https://fontbd.com/UserCondition.php | OS/2 fsType: 0x0000
 
-9. Hind (app/src/main/res/font/hind.ttf)
-   Copyright: The Hind Project Authors (Indian Type Foundry)
-   License: SIL Open Font License 1.1 (https://openfontlicense.org)
 
-10. Tiro Devanagari Hindi (app/src/main/res/font/tiro_devanagari_hindi.ttf)
+Hindi / Devanagari Fonts (10 full-Unicode TTFs, GSUB + GPOS)
+-------------------------------------------------------------
+10. Noto Sans Devanagari (app/src/main/res/font/noto_sans_devanagari.ttf) — Static Regular
+    Copyright: The Noto Project Authors (Google LLC)
+    License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+11. Noto Serif Devanagari (app/src/main/res/font/noto_serif_devanagari.ttf) — Static Regular
+    Copyright: The Noto Project Authors (Google LLC)
+    License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+12. Mukta (app/src/main/res/font/mukta.ttf) — Static Regular
+    Copyright: The Mukta Project Authors (Ek Type)
+    License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+13. Hind (app/src/main/res/font/hind.ttf) — Static Regular
+    Copyright: The Hind Project Authors (Indian Type Foundry)
+    License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+14. Tiro Devanagari Hindi (app/src/main/res/font/tiro_devanagari_hindi.ttf) — Static Regular
     Copyright: The Tiro Devanagari Hindi Project Authors (Tiro Typeworks)
+    License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+15. Yatra One (app/src/main/res/font/yatra_one.ttf) — Static Regular
+    Copyright: The Yatra One Project Authors (Catherine Leigh Schmidt)
+    License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+16. Rozha One (app/src/main/res/font/rozha_one.ttf) — Static Regular
+    Copyright: The Rozha One Project Authors (Indian Type Foundry)
+    License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+17. Khand (app/src/main/res/font/khand.ttf) — Static Regular
+    Copyright: The Khand Project Authors (Indian Type Foundry)
+    License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+18. Kalam (app/src/main/res/font/kalam.ttf) — Static Regular
+    Copyright: The Kalam Project Authors (Indian Type Foundry)
+    License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+19. Gotu (app/src/main/res/font/gotu.ttf) — Static Regular
+    Copyright: The Gotu Project Authors (Ek Type)
     License: SIL Open Font License 1.1 (https://openfontlicense.org)
 
 SIL Open Font License 1.1 Summary
@@ -61,3 +137,40 @@ conditions of the SIL Open Font License, Version 1.1:
 - The Font Software is provided "AS IS", without warranty of any kind.
 
 Full license text: https://openfontlicense.org
+
+Curated TTF Expansion Pack (12 Google Fonts, SIL OFL-1.1 / Apache-2.0)
+------------------------------------------------------------------------
+- DM Serif Display (dm_serif_display.ttf) — Colophon Foundry (SIL OFL-1.1)
+- Fraunces (fraunces.ttf) — Undercase Type (SIL OFL-1.1)
+- Plus Jakarta Sans (plus_jakarta_sans.ttf) — Tokotype (SIL OFL-1.1)
+- Sora (sora.ttf) — Barnbrook / Jonathan Barnbrook (SIL OFL-1.1)
+- Bangers (bangers.ttf) — Vernon Adams (SIL OFL-1.1)
+- Russo One (russo_one.ttf) — Jovanny Lemonad (SIL OFL-1.1)
+- Alex Brush (alex_brush.ttf) — TypeSETit (SIL OFL-1.1)
+- Allura (allura.ttf) — TypeSETit (SIL OFL-1.1)
+- Orbitron (orbitron.ttf) — The League of Moveable Type (SIL OFL-1.1)
+- Audiowide (audiowide.ttf) — Astigmatic (SIL OFL-1.1)
+- Monoton (monoton.ttf) — Vernon Adams (SIL OFL-1.1)
+- Permanent Marker (permanent_marker.ttf) — Font Diner (Apache License 2.0)
+
+OpenType CFF (.otf) Font Pack (6 OTFs, SIL OFL-1.1)
+---------------------------------------------------
+- League Spartan (app/src/main/res/font/league_spartan.otf) — Bold
+  Copyright: The League of Moveable Type / Tyler Finck
+  License: SIL Open Font License 1.1
+- Junction (app/src/main/res/font/junction.otf) — Bold
+  Copyright: The League of Moveable Type / Caroline Hadilaksono
+  License: SIL Open Font License 1.1
+- Ostrich Sans (app/src/main/res/font/ostrich_sans.otf) — Heavy
+  Copyright: The League of Moveable Type / Tyler Finck
+  License: SIL Open Font License 1.1
+- Source Serif 4 (app/src/main/res/font/source_serif_4.otf) — Regular
+  Copyright: Adobe (Frank Grießhammer)
+  License: SIL Open Font License 1.1
+- Source Sans 3 (app/src/main/res/font/source_sans_3.otf) — Regular
+  Copyright: Adobe (Paul D. Hunt)
+  License: SIL Open Font License 1.1
+- Source Code Pro (app/src/main/res/font/source_code_pro.otf) — Regular
+  Copyright: Adobe (Paul D. Hunt)
+  License: SIL Open Font License 1.1
+

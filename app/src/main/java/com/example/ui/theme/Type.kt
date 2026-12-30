@@ -1,12 +1,15 @@
 package com.example.ui.theme
 
+import android.content.Context
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
+import java.util.concurrent.ConcurrentHashMap
 
 val MontserratFamily = FontFamily(Font(R.font.montserrat, FontWeight.Normal))
 val PlayfairFamily = FontFamily(Font(R.font.playfair_display, FontWeight.Normal))
@@ -40,17 +43,66 @@ val AbrilFatfaceFamily = FontFamily(Font(R.font.abril_fatface, FontWeight.Normal
 val CinzelDecorativeFamily = FontFamily(Font(R.font.cinzel_decorative, FontWeight.Normal))
 val LobsterFamily = FontFamily(Font(R.font.lobster, FontWeight.Normal))
 
-// Phase 2.5 Bengali & Hindi (Devanagari) Font Libraries
-val NotoSansBengaliFamily = FontFamily(Font(R.font.noto_sans_bengali, FontWeight.Normal))
-val NotoSerifBengaliFamily = FontFamily(Font(R.font.noto_serif_bengali, FontWeight.Normal))
-val HindSiliguriFamily = FontFamily(Font(R.font.hind_siliguri, FontWeight.Normal))
-val AnekBanglaFamily = FontFamily(Font(R.font.anek_bangla, FontWeight.Normal))
-val BalooDa2Family = FontFamily(Font(R.font.baloo_da_2, FontWeight.Normal))
+private val composeAssetFontCache = ConcurrentHashMap<String, FontFamily>()
+
+/**
+ * Loads and caches a Compose FontFamily directly from app assets (e.g. "fonts/bengali/...")
+ * so UI font previews render the exact bundled font file with zero per-recomposition reloads.
+ */
+fun loadAssetComposeFontFamily(
+    context: Context,
+    assetPath: String,
+    weight: FontWeight = FontWeight.Normal,
+    style: FontStyle = FontStyle.Normal
+): FontFamily {
+    val cacheKey = "${assetPath}_${weight.weight}_$style"
+    return composeAssetFontCache.getOrPut(cacheKey) {
+        FontFamily(
+            Font(
+                path = assetPath,
+                assetManager = context.assets,
+                weight = weight,
+                style = style
+            )
+        )
+    }
+}
+
+// Phase 2.5 Hindi (Devanagari) Font Library (preserved unchanged)
 val NotoSansDevanagariFamily = FontFamily(Font(R.font.noto_sans_devanagari, FontWeight.Normal))
 val NotoSerifDevanagariFamily = FontFamily(Font(R.font.noto_serif_devanagari, FontWeight.Normal))
 val MuktaFamily = FontFamily(Font(R.font.mukta, FontWeight.Normal))
 val HindFamily = FontFamily(Font(R.font.hind, FontWeight.Normal))
 val TiroDevanagariHindiFamily = FontFamily(Font(R.font.tiro_devanagari_hindi, FontWeight.Normal))
+
+// Quality Upgrade Expanded Hindi (Devanagari) Full-Unicode Font Library (preserved unchanged)
+val YatraOneFamily = FontFamily(Font(R.font.yatra_one, FontWeight.Normal))
+val RozhaOneFamily = FontFamily(Font(R.font.rozha_one, FontWeight.Normal))
+val KhandFamily = FontFamily(Font(R.font.khand, FontWeight.Normal))
+val KalamFamily = FontFamily(Font(R.font.kalam, FontWeight.Normal))
+val GotuFamily = FontFamily(Font(R.font.gotu, FontWeight.Normal))
+
+// Curated TTF Expansion Pack
+val DmSerifDisplayFamily = FontFamily(Font(R.font.dm_serif_display, FontWeight.Normal))
+val FrauncesFamily = FontFamily(Font(R.font.fraunces, FontWeight.Normal))
+val PlusJakartaSansFamily = FontFamily(Font(R.font.plus_jakarta_sans, FontWeight.Normal))
+val SoraFamily = FontFamily(Font(R.font.sora, FontWeight.Normal))
+val BangersFamily = FontFamily(Font(R.font.bangers, FontWeight.Normal))
+val RussoOneFamily = FontFamily(Font(R.font.russo_one, FontWeight.Normal))
+val AlexBrushFamily = FontFamily(Font(R.font.alex_brush, FontWeight.Normal))
+val AlluraFamily = FontFamily(Font(R.font.allura, FontWeight.Normal))
+val OrbitronFamily = FontFamily(Font(R.font.orbitron, FontWeight.Normal))
+val AudiowideFamily = FontFamily(Font(R.font.audiowide, FontWeight.Normal))
+val MonotonFamily = FontFamily(Font(R.font.monoton, FontWeight.Normal))
+val PermanentMarkerFamily = FontFamily(Font(R.font.permanent_marker, FontWeight.Normal))
+
+// Bundled OpenType CFF (.otf) Font Pack
+val LeagueSpartanOtfFamily = FontFamily(Font(R.font.league_spartan, FontWeight.Bold))
+val JunctionOtfFamily = FontFamily(Font(R.font.junction, FontWeight.Bold))
+val OstrichSansOtfFamily = FontFamily(Font(R.font.ostrich_sans, FontWeight.Black))
+val SourceSerif4OtfFamily = FontFamily(Font(R.font.source_serif_4, FontWeight.Normal))
+val SourceSans3OtfFamily = FontFamily(Font(R.font.source_sans_3, FontWeight.Normal))
+val SourceCodeProOtfFamily = FontFamily(Font(R.font.source_code_pro, FontWeight.Normal))
 
 val StudioTypography = Typography(
     displaySmall = TextStyle(

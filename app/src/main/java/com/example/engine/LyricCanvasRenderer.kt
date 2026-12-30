@@ -29,6 +29,7 @@ import com.example.model.resolveAudioFrameMetrics
 import com.example.model.resolveBlockBackgroundSlots
 import com.example.model.resolveContrastTextArgb
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -43,14 +44,20 @@ import kotlin.math.sin
  * preview canvas and the 60fps MediaCodec Surface exporter draw with zero allocation overhead.
  */
 class LyricFontCache(private val context: Context) {
-    private val cache = mutableMapOf<LyricFont, Typeface>()
-    private val customFileCache = mutableMapOf<String, Typeface>()
-    private val styledCache = mutableMapOf<String, Typeface>()
+    private val cache = ConcurrentHashMap<LyricFont, Typeface>()
+    private val customFileCache = ConcurrentHashMap<String, Typeface>()
+    private val styledCache = ConcurrentHashMap<String, Typeface>()
 
     fun getTypeface(font: LyricFont): Typeface {
         return cache.getOrPut(font) {
             runCatching {
-                ResourcesCompat.getFont(context, font.fontResId)
+                if (!font.assetPath.isNullOrBlank()) {
+                    Typeface.createFromAsset(context.assets, font.assetPath)
+                } else {
+                    ResourcesCompat.getFont(context, font.fontResId)
+                }
+            }.onFailure { err ->
+                android.util.Log.e("LyricFontCache", "Failed to load font ${font.name}: ${err.message}")
             }.getOrNull() ?: Typeface.DEFAULT
         }
     }
@@ -70,6 +77,10 @@ class LyricFontCache(private val context: Context) {
             }
         } else {
             getTypeface(font)
+        }
+        // Preserve intrinsic style (Italic, Condensed, Bold) of static font files when no override is selected
+        if (customFilePath.isNullOrBlank() && weight == TextWeightOption.REGULAR && !italic) {
+            return base
         }
         val key = "${customFilePath ?: font.name}_${weight.weightValue}_$italic"
         return styledCache.getOrPut(key) {
@@ -103,6 +114,131 @@ class LyricRenderBuffer {
     private val matrix = Matrix()
     private val dropletPath = Path()
     private val arcRect = RectF()
+    val tmpRect = RectF()
+    val spectrumBuf = FloatArray(16)
+
+    // Reusable paints for zero per-frame allocation rendering
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    val scratchPaintA = Paint(Paint.ANTI_ALIAS_FLAG)
+    val scratchPaintB = Paint(Paint.ANTI_ALIAS_FLAG)
+    val rainRefractPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    val rainRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    val rainHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    val rainDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    val rainStreakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    val rainShadePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val rainShaderMatrix = Matrix()
+
+    // Cached unit rain-droplet & rain-trail shaders (reused via Matrix for all 45 droplets)
+    private var cachedTrailIntensity = -1f
+    private var cachedTrailShader: LinearGradient? = null
+    private var cachedDropIntensity = -1f
+    private var cachedDropShader: RadialGradient? = null
+
+    // Cached subtle vignette shader
+    private var vigW = -1f
+    private var vigH = -1f
+    private var vigEdgeCol = 0
+    private var vigShader: RadialGradient? = null
+
+    // Cached 5 scalloped corner petal paths
+    private var cachedPetalRadius = -1f
+    private val petalPaths = Array(5) { Path() }
+
+    // Cached sorted blocks + resolved background slot map
+    private var cachedBlocksRef: List<LyricBlock>? = null
+    private var cachedVisualRef: com.example.model.VisualStyle? = null
+    private var cachedSortedBlocks: List<LyricBlock> = emptyList()
+    private var cachedResolvedSlots: Map<String, Int> = emptyMap()
+
+    fun getSortedBlocksAndSlots(
+        blocks: List<LyricBlock>,
+        visual: com.example.model.VisualStyle
+    ): Pair<List<LyricBlock>, Map<String, Int>> {
+        if (blocks === cachedBlocksRef && visual === cachedVisualRef) {
+            return cachedSortedBlocks to cachedResolvedSlots
+        }
+        val sorted = blocks.sortedBy { it.startMs }
+        val slots = resolveBlockBackgroundSlots(sorted, visual)
+        cachedBlocksRef = blocks
+        cachedVisualRef = visual
+        cachedSortedBlocks = sorted
+        cachedResolvedSlots = slots
+        return sorted to slots
+    }
+
+    fun getVignetteShader(w: Float, h: Float, edgeColor: Int): RadialGradient {
+        val existing = vigShader
+        if (existing != null && vigW == w && vigH == h && vigEdgeCol == edgeColor) return existing
+        val radius = max(w, h) * 0.85f
+        val created = RadialGradient(
+            w * 0.5f, h * 0.5f, radius,
+            intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, edgeColor),
+            floatArrayOf(0f, 0.68f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        vigShader = created
+        vigW = w
+        vigH = h
+        vigEdgeCol = edgeColor
+        return created
+    }
+
+    fun getTrailShader(clampedIntensity: Float): LinearGradient {
+        val existing = cachedTrailShader
+        if (existing != null && abs(cachedTrailIntensity - clampedIntensity) < 0.005f) return existing
+        val created = LinearGradient(
+            0f, 0f, 0f, 1f,
+            intArrayOf(
+                Color.TRANSPARENT,
+                Color.argb((0.18f * clampedIntensity * 255).toInt().coerceIn(0, 255), 255, 255, 255),
+                Color.argb((0.32f * clampedIntensity * 255).toInt().coerceIn(0, 255), 20, 10, 12)
+            ),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        cachedTrailShader = created
+        cachedTrailIntensity = clampedIntensity
+        return created
+    }
+
+    fun getDropletShadeShader(clampedIntensity: Float): RadialGradient {
+        val existing = cachedDropShader
+        if (existing != null && abs(cachedDropIntensity - clampedIntensity) < 0.005f) return existing
+        val created = RadialGradient(
+            -0.18f, -0.22f, 1.0f,
+            intArrayOf(
+                Color.argb((0.18f * clampedIntensity * 255).toInt().coerceIn(0, 255), 255, 255, 255),
+                Color.TRANSPARENT,
+                Color.argb((0.26f * clampedIntensity * 255).toInt().coerceIn(0, 255), 0, 0, 0)
+            ),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        cachedDropShader = created
+        cachedDropIntensity = clampedIntensity
+        return created
+    }
+
+    fun getPetalPaths(radius: Float): Array<Path> {
+        if (abs(cachedPetalRadius - radius) > 0.5f) {
+            for (i in 0 until 5) {
+                populateScallopedThreePetalPath(petalPaths[i], radius * PETAL_LAYER_SCALES[i])
+            }
+            cachedPetalRadius = radius
+        }
+        return petalPaths
+    }
 
     fun obtainCanvas(width: Int, height: Int): Pair<Bitmap, Canvas> {
         val current = bitmap
@@ -262,6 +398,11 @@ private val RAIN_DROPLETS: List<RainDropletSpec> = buildList {
 }
 
 private const val SMEAR_EXIT_DURATION_MS = 120L
+private val PETAL_LAYER_SCALES = floatArrayOf(1.00f, 0.79f, 0.65f, 0.47f, 0.31f)
+private val SMEAR_OFFSETS = floatArrayOf(-1.0f, -0.68f, -0.36f, 0f, 0.36f, 0.68f, 1.0f)
+private val SMEAR_WEIGHTS = floatArrayOf(0.11f, 0.18f, 0.27f, 0.42f, 0.27f, 0.18f, 0.11f)
+private val WIPE_GHOST_OFFSETS = floatArrayOf(-1.0f, -0.6f, -0.28f)
+private val WIPE_GHOST_ALPHAS = floatArrayOf(0.14f, 0.24f, 0.36f)
 
 /**
  * Shared deterministic frame renderer used identically by:
@@ -288,11 +429,11 @@ fun drawLyricFrame(
     val hasEffects = fxState.hasActiveEffects
 
     // Fast path: preserve exact Phase 2.6 behavior when no Phase 3 effects are active
+    val buf = renderBuffer ?: defaultBufferForThread()
     if (!hasEffects) {
         if (useRainyGlass) {
-            val buf = renderBuffer ?: defaultBufferForThread()
             val (sceneBitmap, sceneCanvas) = buf.obtainCanvas(widthInt, heightInt)
-            val activeBgAccentArgb = drawBaseScene(sceneCanvas, timestampMs, projectState, fontResolver)
+            val activeBgAccentArgb = drawBaseScene(sceneCanvas, timestampMs, projectState, fontResolver, buf)
             canvas.drawBitmap(sceneBitmap, 0f, 0f, null)
             drawRainyGlassOverlay(
                 targetCanvas = canvas,
@@ -303,14 +444,13 @@ fun drawLyricFrame(
                 bgAccentColorArgb = activeBgAccentArgb
             )
         } else {
-            drawBaseScene(canvas, timestampMs, projectState, fontResolver)
+            drawBaseScene(canvas, timestampMs, projectState, fontResolver, buf)
         }
         return
     }
 
     // Layered Phase 3 rendering path (identical in live preview and 60fps MP4 export)
-    val buf = renderBuffer ?: defaultBufferForThread()
-    val audio = resolveAudioFrameMetrics(timestampMs, projectState)
+    val audio = resolveAudioFrameMetrics(timestampMs, projectState, buf.spectrumBuf)
     val bgParticles = fxState.activeParticlesAt(timestampMs, EffectLayerScope.BACKGROUND_ONLY)
     val bgVisuals = fxState.activeVisualEffectsAt(timestampMs, EffectLayerScope.BACKGROUND_ONLY)
     val lyricParticles = fxState.activeParticlesAt(timestampMs, EffectLayerScope.LYRICS_ONLY)
@@ -379,12 +519,13 @@ private fun drawBaseScene(
     canvas: Canvas,
     timestampMs: Long,
     projectState: LyricProjectState,
-    fontResolver: (LyricFont) -> Typeface
+    fontResolver: (LyricFont) -> Typeface,
+    buf: LyricRenderBuffer
 ): Int? {
     val w = canvas.width.toFloat()
     val h = canvas.height.toFloat()
     val minDim = min(w, h)
-    val sortedBlocks = projectState.blocks.sortedBy { it.startMs }
+    val (sortedBlocks, resolvedSlots) = buf.getSortedBlocksAndSlots(projectState.blocks, projectState.visual)
 
     var activeIndex = -1
     var activeBlock: LyricBlock? = null
@@ -403,7 +544,6 @@ private fun drawBaseScene(
     }
 
     val paletteIndex = if (activeIndex >= 0) activeIndex else lastPassedIndex
-    val resolvedSlots = resolveBlockBackgroundSlots(sortedBlocks, projectState.visual)
     val currentBlock = sortedBlocks.getOrNull(paletteIndex)
     val currentSlot = currentBlock?.let { resolvedSlots[it.id] } ?: 0
     val palette = resolvePaletteForSlot(projectState, currentSlot)
@@ -434,10 +574,11 @@ private fun drawBaseScene(
                 style = visual.bgTransitionStyle,
                 rawT = rawT,
                 easedT = easedT,
-                seedIndex = paletteIndex
+                seedIndex = paletteIndex,
+                buf = buf
             )
         } else {
-            drawBackground(canvas, w, h, palette.bgArgb)
+            drawBackground(canvas, w, h, palette.bgArgb, buf)
         }
         effectiveFrameColor = blendColors(fromPalette.frameArgb, palette.frameArgb, easedT)
         effectiveBgAccentArgb = when {
@@ -451,7 +592,7 @@ private fun drawBaseScene(
         }
     } else {
         // 1. Clean rich solid / multi-slot background with ultra-subtle depth
-        drawBackground(canvas, w, h, palette.bgArgb)
+        drawBackground(canvas, w, h, palette.bgArgb, buf)
         effectiveFrameColor = palette.frameArgb
         effectiveBgAccentArgb = palette.bgAccentColorArgb
     }
@@ -464,7 +605,8 @@ private fun drawBaseScene(
             h = h,
             minDim = minDim,
             timestampMs = timestampMs,
-            accentColorArgb = effectiveBgAccentArgb
+            accentColorArgb = effectiveBgAccentArgb,
+            buf = buf
         )
     }
 
@@ -479,7 +621,8 @@ private fun drawBaseScene(
         bgColorArgb = palette.bgArgb,
         frameColorArgb = effectiveFrameColor,
         accentColorArgb = palette.accentArgb,
-        bgAccentColorArgb = effectiveBgAccentArgb
+        bgAccentColorArgb = effectiveBgAccentArgb,
+        buf = buf
     )
 
     // 3. Active lyric block with kinetic animation + 120ms smear exit
@@ -519,7 +662,7 @@ private fun drawBaseSceneWithLayers(
     val w = canvas.width.toFloat()
     val h = canvas.height.toFloat()
     val minDim = min(w, h)
-    val sortedBlocks = projectState.blocks.sortedBy { it.startMs }
+    val (sortedBlocks, resolvedSlots) = buf.getSortedBlocksAndSlots(projectState.blocks, projectState.visual)
 
     var activeIndex = -1
     var activeBlock: LyricBlock? = null
@@ -535,7 +678,6 @@ private fun drawBaseSceneWithLayers(
     }
 
     val paletteIndex = if (activeIndex >= 0) activeIndex else lastPassedIndex
-    val resolvedSlots = resolveBlockBackgroundSlots(sortedBlocks, projectState.visual)
     val currentBlock = sortedBlocks.getOrNull(paletteIndex)
     val currentSlot = currentBlock?.let { resolvedSlots[it.id] } ?: 0
     val palette = resolvePaletteForSlot(projectState, currentSlot)
@@ -557,9 +699,9 @@ private fun drawBaseSceneWithLayers(
         val rawT = (elapsedSinceBlockStart.toFloat() / transitionDurationMs.toFloat()).coerceIn(0f, 1f)
         val easedT = easeOutCubic(rawT)
         if (fromPalette.bgArgb != palette.bgArgb) {
-            drawBackgroundWithTransition(canvas, w, h, fromPalette.bgArgb, palette.bgArgb, visual.bgTransitionStyle, rawT, easedT, paletteIndex)
+            drawBackgroundWithTransition(canvas, w, h, fromPalette.bgArgb, palette.bgArgb, visual.bgTransitionStyle, rawT, easedT, paletteIndex, buf)
         } else {
-            drawBackground(canvas, w, h, palette.bgArgb)
+            drawBackground(canvas, w, h, palette.bgArgb, buf)
         }
         effectiveFrameColor = blendColors(fromPalette.frameArgb, palette.frameArgb, easedT)
         effectiveBgAccentArgb = when {
@@ -570,13 +712,13 @@ private fun drawBaseSceneWithLayers(
             else -> null
         }
     } else {
-        drawBackground(canvas, w, h, palette.bgArgb)
+        drawBackground(canvas, w, h, palette.bgArgb, buf)
         effectiveFrameColor = palette.frameArgb
         effectiveBgAccentArgb = palette.bgAccentColorArgb
     }
 
     if (effectiveBgAccentArgb != null && Color.alpha(effectiveBgAccentArgb) > 4) {
-        drawBackgroundAccentElements(canvas, w, h, minDim, timestampMs, effectiveBgAccentArgb)
+        drawBackgroundAccentElements(canvas, w, h, minDim, timestampMs, effectiveBgAccentArgb, buf)
     }
 
     // Background-only Phase 3 particles & visual FX (behind corner overlays and lyrics)
@@ -587,7 +729,7 @@ private fun drawBaseSceneWithLayers(
         drawVisualEffectsLayer(canvas, sceneBitmap, timestampMs, bgVisuals, audio, buf.fxBuffer)
     }
 
-    drawCornerOverlay(canvas, w, h, minDim, timestampMs, visual.cornerOverlay, palette.bgArgb, effectiveFrameColor, palette.accentArgb, effectiveBgAccentArgb)
+    drawCornerOverlay(canvas, w, h, minDim, timestampMs, visual.cornerOverlay, palette.bgArgb, effectiveFrameColor, palette.accentArgb, effectiveBgAccentArgb, buf)
 
     if (activeBlock != null && activeBlock.text.isNotBlank()) {
         val blockDuration = activeBlock.durationMs.toFloat().coerceAtLeast(100f)
@@ -704,7 +846,8 @@ private fun drawBackgroundAccentElements(
     h: Float,
     minDim: Float,
     timestampMs: Long,
-    accentColorArgb: Int
+    accentColorArgb: Int,
+    buf: LyricRenderBuffer
 ) {
     val tSec = timestampMs / 1000.0
     val strength = (Color.alpha(accentColorArgb) / 255f).coerceIn(0f, 1f)
@@ -713,26 +856,27 @@ private fun drawBackgroundAccentElements(
     // Soft off-center atmospheric accent glow leaving the main solid background color clean
     val glowX = w * (0.5f + 0.14f * sin(tSec * 0.45).toFloat())
     val glowY = h * (0.48f + 0.10f * cos(tSec * 0.35).toFloat())
-    val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = RadialGradient(
-            glowX,
-            glowY,
-            max(w, h) * 0.62f,
-            intArrayOf(
-                adjustAlpha(accentColorArgb, 0.16f * strength),
-                adjustAlpha(accentColorArgb, 0.05f * strength),
-                Color.TRANSPARENT
-            ),
-            floatArrayOf(0f, 0.52f, 1f),
-            Shader.TileMode.CLAMP
-        )
-    }
+    val glowPaint = buf.scratchPaintA
+    glowPaint.reset()
+    glowPaint.isAntiAlias = true
+    glowPaint.shader = RadialGradient(
+        glowX,
+        glowY,
+        max(w, h) * 0.62f,
+        intArrayOf(
+            adjustAlpha(accentColorArgb, 0.16f * strength),
+            adjustAlpha(accentColorArgb, 0.05f * strength),
+            Color.TRANSPARENT
+        ),
+        floatArrayOf(0f, 0.52f, 1f),
+        Shader.TileMode.CLAMP
+    )
     canvas.drawRect(0f, 0f, w, h, glowPaint)
+    glowPaint.shader = null
 
     // Delicate floating ambient dust motes tinted with this slot's accent color
-    val particlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
+    val particlePaint = buf.fillPaint
+    particlePaint.shader = null
     for (i in 0 until 14) {
         val seed = (i + 1) * 0.731
         val baseX = ((i * 0.193 + 0.07) % 0.90 + 0.05).toFloat()
@@ -746,13 +890,12 @@ private fun drawBackgroundAccentElements(
     }
 }
 
-private fun drawBackground(canvas: Canvas, w: Float, h: Float, bgArgb: Int) {
-    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = bgArgb
-        style = Paint.Style.FILL
-    }
+private fun drawBackground(canvas: Canvas, w: Float, h: Float, bgArgb: Int, buf: LyricRenderBuffer) {
+    val bgPaint = buf.fillPaint
+    bgPaint.shader = null
+    bgPaint.color = bgArgb
     canvas.drawRect(0f, 0f, w, h, bgPaint)
-    drawSubtleVignette(canvas, w, h, bgArgb)
+    drawSubtleVignette(canvas, w, h, bgArgb, buf)
 }
 
 private fun drawBackgroundWithTransition(
@@ -764,11 +907,11 @@ private fun drawBackgroundWithTransition(
     style: BackgroundTransitionStyle,
     rawT: Float,
     easedT: Float,
-    seedIndex: Int
+    seedIndex: Int,
+    buf: LyricRenderBuffer
 ) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.style = Paint.Style.FILL
-    }
+    val paint = buf.fillPaint
+    paint.shader = null
     when (style) {
         BackgroundTransitionStyle.FADE -> {
             paint.color = fromBgArgb
@@ -887,10 +1030,10 @@ private fun drawBackgroundWithTransition(
             }
         }
     }
-    drawSubtleVignette(canvas, w, h, blendColors(fromBgArgb, toBgArgb, easedT))
+    drawSubtleVignette(canvas, w, h, blendColors(fromBgArgb, toBgArgb, easedT), buf)
 }
 
-private fun drawSubtleVignette(canvas: Canvas, w: Float, h: Float, bgArgb: Int) {
+private fun drawSubtleVignette(canvas: Canvas, w: Float, h: Float, bgArgb: Int, buf: LyricRenderBuffer) {
     // Ultra-subtle studio edge tone preserving crisp #260808 / #F5EFE6 graphic purity
     val lum = luminance(bgArgb)
     val edgeColor = if (lum > 0.5f) {
@@ -898,18 +1041,12 @@ private fun drawSubtleVignette(canvas: Canvas, w: Float, h: Float, bgArgb: Int) 
     } else {
         Color.argb(36, 0, 0, 0)
     }
-    val radius = max(w, h) * 0.85f
-    val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = RadialGradient(
-            w * 0.5f,
-            h * 0.5f,
-            radius,
-            intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, edgeColor),
-            floatArrayOf(0f, 0.68f, 1f),
-            Shader.TileMode.CLAMP
-        )
-    }
+    val vignettePaint = buf.scratchPaintA
+    vignettePaint.reset()
+    vignettePaint.isAntiAlias = true
+    vignettePaint.shader = buf.getVignetteShader(w, h, edgeColor)
     canvas.drawRect(0f, 0f, w, h, vignettePaint)
+    vignettePaint.shader = null
 }
 
 /**
@@ -928,7 +1065,8 @@ private fun drawCornerOverlay(
     bgColorArgb: Int,
     frameColorArgb: Int,
     accentColorArgb: Int,
-    bgAccentColorArgb: Int? = null
+    bgAccentColorArgb: Int? = null,
+    buf: LyricRenderBuffer
 ) {
     when (style) {
         CornerOverlayStyle.CLEAN -> return
@@ -954,7 +1092,8 @@ private fun drawCornerOverlay(
                 radius = baseRadius,
                 petalColor = frameColorArgb,
                 cutoutBgColor = bgColorArgb,
-                bgAccentColorArgb = bgAccentColorArgb
+                bgAccentColorArgb = bgAccentColorArgb,
+                buf = buf
             )
             canvas.restore()
 
@@ -968,7 +1107,8 @@ private fun drawCornerOverlay(
                 radius = baseRadius,
                 petalColor = frameColorArgb,
                 cutoutBgColor = bgColorArgb,
-                bgAccentColorArgb = bgAccentColorArgb
+                bgAccentColorArgb = bgAccentColorArgb,
+                buf = buf
             )
             canvas.restore()
         }
@@ -980,34 +1120,22 @@ private fun drawCornerOverlay(
             val innerStroke = max(1f, minDim * 0.0020f)
             val cornerAccentSize = minDim * 0.032f
 
-            val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = adjustAlpha(frameColorArgb, 0.85f)
-                this.style = Paint.Style.STROKE
-                strokeWidth = outerStroke
-            }
-            val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = adjustAlpha(frameColorArgb, 0.45f)
-                this.style = Paint.Style.STROKE
-                strokeWidth = innerStroke
-            }
+            val p = buf.strokePaint
+            p.shader = null
+            p.color = adjustAlpha(frameColorArgb, 0.85f)
+            p.strokeWidth = outerStroke
+            canvas.drawRect(outerInset, outerInset, w - outerInset, h - outerInset, p)
 
-            canvas.drawRect(outerInset, outerInset, w - outerInset, h - outerInset, outerPaint)
-            canvas.drawRect(innerInset, innerInset, w - innerInset, h - innerInset, innerPaint)
+            p.color = adjustAlpha(frameColorArgb, 0.45f)
+            p.strokeWidth = innerStroke
+            canvas.drawRect(innerInset, innerInset, w - innerInset, h - innerInset, p)
 
-            val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = adjustAlpha(accentColorArgb, 0.90f)
-                this.style = Paint.Style.STROKE
-                strokeWidth = outerStroke * 0.95f
-            }
-            val corners = listOf(
-                Pair(outerInset, outerInset),
-                Pair(w - outerInset - cornerAccentSize, outerInset),
-                Pair(outerInset, h - outerInset - cornerAccentSize),
-                Pair(w - outerInset - cornerAccentSize, h - outerInset - cornerAccentSize)
-            )
-            for ((cx, cy) in corners) {
-                canvas.drawRect(cx, cy, cx + cornerAccentSize, cy + cornerAccentSize, cornerPaint)
-            }
+            p.color = adjustAlpha(accentColorArgb, 0.90f)
+            p.strokeWidth = outerStroke * 0.95f
+            canvas.drawRect(outerInset, outerInset, outerInset + cornerAccentSize, outerInset + cornerAccentSize, p)
+            canvas.drawRect(w - outerInset - cornerAccentSize, outerInset, w - outerInset, outerInset + cornerAccentSize, p)
+            canvas.drawRect(outerInset, h - outerInset - cornerAccentSize, outerInset + cornerAccentSize, h - outerInset, p)
+            canvas.drawRect(w - outerInset - cornerAccentSize, h - outerInset - cornerAccentSize, w - outerInset, h - outerInset, p)
         }
     }
 }
@@ -1022,75 +1150,60 @@ private fun drawConcentricScallopedCornerFlower(
     radius: Float,
     petalColor: Int,
     cutoutBgColor: Int,
-    bgAccentColorArgb: Int? = null
+    bgAccentColorArgb: Int? = null,
+    buf: LyricRenderBuffer
 ) {
-    val petalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = petalColor
-        style = Paint.Style.FILL
-    }
-    val cutoutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = cutoutBgColor
-        style = Paint.Style.FILL
-    }
-    val corePaint = if (bgAccentColorArgb != null) {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = blendColors(petalColor, bgAccentColorArgb, 0.72f)
-            style = Paint.Style.FILL
-        }
-    } else {
-        petalPaint
-    }
+    val paint = buf.fillPaint
+    paint.shader = null
+    val paths = buf.getPetalPaths(radius)
+    val coreColor = if (bgAccentColorArgb != null) blendColors(petalColor, bgAccentColorArgb, 0.72f) else petalColor
 
-    // Concentric stencil layers matching the reference video's graphic cutout look
-    val layers = listOf(
-        1.00f to petalPaint,     // Outer bold scalloped petals
-        0.79f to cutoutPaint,    // Crisp inner negative-space ring
-        0.65f to petalPaint,     // Middle petal contour ribbon
-        0.47f to cutoutPaint,    // Inner negative-space core cutout
-        0.31f to corePaint       // Center petal core (optional accent tint when enabled)
-    )
-
-    for ((layerScale, paint) in layers) {
-        val path = buildScallopedThreePetalPath(radius * layerScale)
-        canvas.drawPath(path, paint)
-    }
+    paint.color = petalColor
+    canvas.drawPath(paths[0], paint) // Outer bold scalloped petals
+    paint.color = cutoutBgColor
+    canvas.drawPath(paths[1], paint) // Crisp inner negative-space ring
+    paint.color = petalColor
+    canvas.drawPath(paths[2], paint) // Middle petal contour ribbon
+    paint.color = cutoutBgColor
+    canvas.drawPath(paths[3], paint) // Inner negative-space core cutout
+    paint.color = coreColor
+    canvas.drawPath(paths[4], paint) // Center petal core (optional accent tint when enabled)
 }
 
 /**
- * Builds a bold, lush 3-lobed scalloped flower-heart silhouette extending from the corner origin
+ * Populates a bold, lush 3-lobed scalloped flower-heart silhouette extending from the corner origin
  * (slightly overshot past -X/+Y edges so rotation sway never exposes a gap at the canvas corner!).
  */
-private fun buildScallopedThreePetalPath(r: Float): Path {
+private fun populateScallopedThreePetalPath(path: Path, r: Float) {
     // Anchor slightly behind the canvas edge so +-5° sway stays seamlessly cropped by the corner
     val bleed = r * 0.14f
-    return Path().apply {
-        moveTo(-bleed, bleed)
-        // Edge-hugging start up the vertical left edge
-        lineTo(-bleed, -r * 0.94f)
+    path.reset()
+    path.moveTo(-bleed, bleed)
+    // Edge-hugging start up the vertical left edge
+    path.lineTo(-bleed, -r * 0.94f)
 
-        // Lobe 1: Tall left-side rounded petal curving inward into upper valley
-        cubicTo(
-            r * 0.18f, -r * 1.12f,
-            r * 0.56f, -r * 0.96f,
-            r * 0.42f, -r * 0.56f
-        )
+    // Lobe 1: Tall left-side rounded petal curving inward into upper valley
+    path.cubicTo(
+        r * 0.18f, -r * 1.12f,
+        r * 0.56f, -r * 0.96f,
+        r * 0.42f, -r * 0.56f
+    )
 
-        // Lobe 2: Prominent diagonal scalloped heart-flower center petal
-        cubicTo(
-            r * 0.78f, -r * 0.88f,
-            r * 1.14f, -r * 0.56f,
-            r * 0.72f, -r * 0.24f
-        )
+    // Lobe 2: Prominent diagonal scalloped heart-flower center petal
+    path.cubicTo(
+        r * 0.78f, -r * 0.88f,
+        r * 1.14f, -r * 0.56f,
+        r * 0.72f, -r * 0.24f
+    )
 
-        // Lobe 3: Broad bottom-right rounded petal sweeping down to the horizontal edge
-        cubicTo(
-            r * 1.06f, -r * 0.30f,
-            r * 1.04f, r * 0.08f,
-            r * 0.86f, bleed
-        )
+    // Lobe 3: Broad bottom-right rounded petal sweeping down to the horizontal edge
+    path.cubicTo(
+        r * 1.06f, -r * 0.30f,
+        r * 1.04f, r * 0.08f,
+        r * 0.86f, bleed
+    )
 
-        close()
-    }
+    path.close()
 }
 
 /**
@@ -1113,22 +1226,17 @@ private fun drawRainyGlassOverlay(
     val activeCount = (RAIN_DROPLETS.size * (0.35f + 0.65f * clampedIntensity)).toInt()
         .coerceIn(10, RAIN_DROPLETS.size)
 
-    val refractPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
-    val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
-    val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-    val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
+    val refractPaint = buffer.rainRefractPaint
+    val rimPaint = buffer.rainRimPaint
+    val highlightPaint = buffer.rainHighlightPaint
+    val dotPaint = buffer.rainDotPaint
+    val streakPaint = buffer.rainStreakPaint
+    val internalShadePaint = buffer.rainShadePaint
+    val trailShader = buffer.getTrailShader(clampedIntensity)
+    val dropShadeShader = buffer.getDropletShadeShader(clampedIntensity)
+    val shaderMatrix = buffer.rainShaderMatrix
+    streakPaint.shader = trailShader
+    internalShadePaint.shader = dropShadeShader
 
     val matrix = buffer.matrix()
     val dropPath = buffer.dropletPath()
@@ -1148,22 +1256,16 @@ private fun drawRainyGlassOverlay(
         val rx = max(2.2f, spec.radiusFrac * minDim * (0.85f + 0.30f * clampedIntensity))
         val ry = rx * spec.elongation
 
-        // 1. Fine vertical rain micro-trail trailing above sliding droplets
+        // 1. Fine vertical rain micro-trail trailing above sliding droplets (zero shader allocation!)
         if (spec.hasTrail) {
             val trailLen = spec.trailLengthFrac * h
             val trailTopY = cy - ry - trailLen
             val trailBottomY = cy - ry * 0.85f
+            val trailSpan = max(1f, trailBottomY - trailTopY)
             streakPaint.strokeWidth = max(1f, rx * 0.22f)
-            streakPaint.shader = LinearGradient(
-                cx, trailTopY, cx, trailBottomY,
-                intArrayOf(
-                    Color.TRANSPARENT,
-                    Color.argb((0.18f * clampedIntensity * 255).toInt().coerceIn(0, 255), 255, 255, 255),
-                    Color.argb((0.32f * clampedIntensity * 255).toInt().coerceIn(0, 255), 20, 10, 12)
-                ),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP
-            )
+            shaderMatrix.setScale(1f, trailSpan)
+            shaderMatrix.postTranslate(0f, trailTopY)
+            trailShader.setLocalMatrix(shaderMatrix)
             targetCanvas.drawLine(cx, trailTopY, cx, trailBottomY, streakPaint)
         }
 
@@ -1182,21 +1284,11 @@ private fun drawRainyGlassOverlay(
         matrix.postTranslate(cx + refractDx, cy + refractDy)
         targetCanvas.drawBitmap(sceneBitmap, matrix, refractPaint)
 
-        // Subtle glass internal depth tint inside bottom of droplet
-        val internalShadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                cx - rx * 0.25f,
-                cy - ry * 0.30f,
-                ry * 1.35f,
-                intArrayOf(
-                    Color.argb((0.18f * clampedIntensity * 255).toInt(), 255, 255, 255),
-                    Color.TRANSPARENT,
-                    Color.argb((0.26f * clampedIntensity * 255).toInt(), 0, 0, 0)
-                ),
-                floatArrayOf(0f, 0.52f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
+        // Subtle glass internal depth tint inside bottom of droplet (zero shader/Paint allocation!)
+        val shadeR = ry * 1.35f
+        shaderMatrix.setScale(shadeR, shadeR)
+        shaderMatrix.postTranslate(cx, cy)
+        dropShadeShader.setLocalMatrix(shaderMatrix)
         targetCanvas.drawPath(dropPath, internalShadePaint)
         targetCanvas.restore()
 
@@ -1609,8 +1701,8 @@ private fun drawAnimatedLyricBlock(
     canvas.restore()
 }
 
-private val rendererCustomFontCache = mutableMapOf<String, Typeface>()
-private val rendererStyledFontCache = mutableMapOf<String, Typeface>()
+private val rendererCustomFontCache = ConcurrentHashMap<String, Typeface>()
+private val rendererStyledFontCache = ConcurrentHashMap<String, Typeface>()
 
 private fun resolveStyledTypefaceWithFallback(
     base: Typeface,
@@ -1627,7 +1719,12 @@ private fun resolveStyledTypefaceWithFallback(
         }
     } else base
 
-    val cacheKey = "${chosenBase.hashCode()}_${weight.weightValue}_$italic"
+    // Preserve intrinsic style (Italic, Condensed, Bold) of static font files when no override is selected
+    if (weight == TextWeightOption.REGULAR && !italic) {
+        return chosenBase
+    }
+
+    val cacheKey = "${customPath ?: System.identityHashCode(chosenBase)}_${weight.weightValue}_$italic"
     return rendererStyledFontCache.getOrPut(cacheKey) {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -1839,9 +1936,9 @@ private fun drawReferenceTintFadeWords(
                 // Blend from warm muted tint -> crisp target color
                 val tintedColor = blendColors(palette.emergingTintArgb, targetColor, eased)
 
-                val wordPaint = Paint(basePaint).apply {
-                    color = tintedColor
-                }
+                val wordPaint = defaultBufferForThread().scratchPaintA
+                wordPaint.set(basePaint)
+                wordPaint.color = tintedColor
 
                 drawStyledWord(
                     canvas = canvas,
@@ -1881,14 +1978,11 @@ private fun drawHorizontalSmearExit(
     val masterFade = (1f - (smearT - 0.65f).coerceAtLeast(0f) / 0.35f).coerceIn(0f, 1f)
 
     // 7 horizontal motion-blur smear samples fanning symmetrically left & right
-    val offsets = floatArrayOf(-1.0f, -0.68f, -0.36f, 0f, 0.36f, 0.68f, 1.0f)
-    val weights = floatArrayOf(0.11f, 0.18f, 0.27f, 0.42f, 0.27f, 0.18f, 0.11f)
-
-    for (i in offsets.indices) {
-        val passAlpha = weights[i] * masterFade * (1f - 0.25f * ease)
+    for (i in SMEAR_OFFSETS.indices) {
+        val passAlpha = SMEAR_WEIGHTS[i] * masterFade * (1f - 0.25f * ease)
         if (passAlpha <= 0.008f) continue
         canvas.save()
-        canvas.translate(offsets[i] * maxSpread, 0f)
+        canvas.translate(SMEAR_OFFSETS[i] * maxSpread, 0f)
         canvas.scale(scaleX, 1f - 0.06f * ease, w * 0.5f, centerY)
         drawPass(passAlpha)
         canvas.restore()
@@ -1999,27 +2093,26 @@ internal fun drawStyledWord(
         basePaint.clearShadowLayer()
     }
 
+    val scratch = defaultBufferForThread().scratchPaintB
     if (isOutlinedHighlight) {
         // Outlined Display highlight style: translucent fill + bold customizable outline stroke
         val fillAlphaFactor = typo.highlightFillAlpha.coerceIn(0f, 1f) * clampedAlpha
         if (fillAlphaFactor > 0.005f) {
-            val fillPaint = Paint(basePaint).apply {
-                style = Paint.Style.FILL
-                color = adjustAlpha(basePaint.color, fillAlphaFactor)
-            }
-            canvas.drawText(text, x, y, fillPaint)
+            scratch.set(basePaint)
+            scratch.style = Paint.Style.FILL
+            scratch.color = adjustAlpha(basePaint.color, fillAlphaFactor)
+            canvas.drawText(text, x, y, scratch)
         }
         val strokePct = max(typo.highlightStrokeWidthPercent, 0.018f)
         val strokeColor = if (typo.highlightUseCustomStrokeColor) typo.highlightStrokeColorArgb else basePaint.color
-        val strokePaint = Paint(basePaint).apply {
-            clearShadowLayer()
-            style = Paint.Style.STROKE
-            strokeWidth = max(1.5f, basePaint.textSize * strokePct * 1.4f)
-            strokeJoin = Paint.Join.ROUND
-            strokeCap = Paint.Cap.ROUND
-            color = adjustAlpha(strokeColor, clampedAlpha)
-        }
-        canvas.drawText(text, x, y, strokePaint)
+        scratch.set(basePaint)
+        scratch.clearShadowLayer()
+        scratch.style = Paint.Style.STROKE
+        scratch.strokeWidth = max(1.5f, basePaint.textSize * strokePct * 1.4f)
+        scratch.strokeJoin = Paint.Join.ROUND
+        scratch.strokeCap = Paint.Cap.ROUND
+        scratch.color = adjustAlpha(strokeColor, clampedAlpha)
+        canvas.drawText(text, x, y, scratch)
         return
     }
 
@@ -2036,25 +2129,23 @@ internal fun drawStyledWord(
     }
 
     if (effectiveStrokePct > 0.001f) {
-        val strokePaint = Paint(basePaint).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = max(1f, fontSizePx * effectiveStrokePct * 2f)
-            strokeJoin = Paint.Join.ROUND
-            strokeCap = Paint.Cap.ROUND
-            color = adjustAlpha(effectiveStrokeColor, clampedAlpha)
-        }
-        canvas.drawText(text, x, y, strokePaint)
+        scratch.set(basePaint)
+        scratch.style = Paint.Style.STROKE
+        scratch.strokeWidth = max(1f, fontSizePx * effectiveStrokePct * 2f)
+        scratch.strokeJoin = Paint.Join.ROUND
+        scratch.strokeCap = Paint.Cap.ROUND
+        scratch.color = adjustAlpha(effectiveStrokeColor, clampedAlpha)
+        canvas.drawText(text, x, y, scratch)
         if (!glowActive) {
             basePaint.clearShadowLayer()
         }
     }
 
     val fillAlpha = (Color.alpha(basePaint.color) * clampedAlpha).toInt().coerceIn(0, 255)
-    val fillPaint = Paint(basePaint).apply {
-        style = Paint.Style.FILL
-        alpha = fillAlpha
-    }
-    canvas.drawText(text, x, y, fillPaint)
+    scratch.set(basePaint)
+    scratch.style = Paint.Style.FILL
+    scratch.alpha = fillAlpha
+    canvas.drawText(text, x, y, scratch)
 }
 
 private fun drawTypewriterAnimation(
@@ -2144,13 +2235,13 @@ private fun drawMotionBlurWipeAnimation(
     val rightEdge = (w + maxLineWidth) * 0.5f + fontSizePx * 0.4f
     val clipRight = leftEdge + (rightEdge - leftEdge) * easedWipe
 
+    val clipRect = defaultBufferForThread().tmpRect
+    clipRect.set(0f, 0f, clipRight, h)
     if (velocity > 0.03f) {
-        val ghostOffsets = listOf(-1.0f, -0.6f, -0.28f)
-        val ghostAlphas = listOf(0.14f, 0.24f, 0.36f)
-        for (g in ghostOffsets.indices) {
+        for (g in WIPE_GHOST_OFFSETS.indices) {
             canvas.save()
-            canvas.clipRect(RectF(0f, 0f, clipRight, h))
-            val dx = ghostOffsets[g] * blurOffsetMax
+            canvas.clipRect(clipRect)
+            val dx = WIPE_GHOST_OFFSETS[g] * blurOffsetMax
             drawAllLinesStatic(
                 canvas = canvas,
                 w = w,
@@ -2160,7 +2251,7 @@ private fun drawMotionBlurWipeAnimation(
                 baselineOffset = baselineOffset,
                 dx = dx,
                 dy = 0f,
-                alpha = ghostAlphas[g] * velocity * exitAlpha,
+                alpha = WIPE_GHOST_ALPHAS[g] * velocity * exitAlpha,
                 primaryPaint = primaryPaint,
                 highlightPaint = highlightPaint,
                 fontSizePx = fontSizePx,
@@ -2172,7 +2263,7 @@ private fun drawMotionBlurWipeAnimation(
     }
 
     canvas.save()
-    canvas.clipRect(RectF(0f, 0f, clipRight, h))
+    canvas.clipRect(clipRect)
     val settleDx = -(1f - easedWipe) * (fontSizePx * 0.32f)
     drawAllLinesStatic(
         canvas = canvas,

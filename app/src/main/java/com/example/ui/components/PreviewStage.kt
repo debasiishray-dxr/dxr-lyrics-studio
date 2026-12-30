@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -75,12 +77,14 @@ fun PreviewStage(
         label = "canvas_aspect_ratio"
     )
 
-    val stageBgBrush = Brush.radialGradient(
-        colors = listOf(
-            Color(0xFF1A1822),
-            Color(0xFF0D0D12)
+    val stageBgBrush = remember {
+        Brush.radialGradient(
+            colors = listOf(
+                Color(0xFF1A1822),
+                Color(0xFF0D0D12)
+            )
         )
-    )
+    }
 
     Box(
         modifier = modifier
@@ -89,23 +93,31 @@ fun PreviewStage(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        // Subtle studio dot-grid backdrop
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val step = 20.dp.toPx()
-            var x = step * 0.5f
-            while (x < size.width) {
-                var y = step * 0.5f
-                while (y < size.height) {
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.04f),
-                        radius = 1.dp.toPx(),
-                        center = Offset(x, y)
-                    )
-                    y += step
+        // Subtle studio dot-grid backdrop (cached draw command — avoids per-frame loop allocations)
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val step = 20.dp.toPx()
+                    val dotRadius = 1.dp.toPx()
+                    val dotColor = Color.White.copy(alpha = 0.04f)
+                    onDrawBehind {
+                        var x = step * 0.5f
+                        while (x < size.width) {
+                            var y = step * 0.5f
+                            while (y < size.height) {
+                                drawCircle(
+                                    color = dotColor,
+                                    radius = dotRadius,
+                                    center = Offset(x, y)
+                                )
+                                y += step
+                            }
+                            x += step
+                        }
+                    }
                 }
-                x += step
-            }
-        }
+        )
 
         // Dynamic aspect-ratio viewport constrained gracefully inside available stage bounds
         BoxWithConstraints(

@@ -48,6 +48,45 @@ class VisualFxBuffer {
     }
     val srcRect = Rect()
     val dstRect = RectF()
+    private var thumbBgShader: LinearGradient? = null
+    private var thumbBgW = -1f
+    private var thumbBgH = -1f
+    private var vignetteShader: RadialGradient? = null
+    private var vigW = -1f
+    private var vigH = -1f
+    private var vigRad = -1f
+    private var vigEdgeCol = 0
+    private var vigAccentCol = 0
+
+    fun getThumbBgShader(w: Float, h: Float): LinearGradient {
+        val existing = thumbBgShader
+        if (existing != null && thumbBgW == w && thumbBgH == h) return existing
+        val created = LinearGradient(0f, 0f, w, h, 0xFF331426.toInt(), 0xFF141826.toInt(), Shader.TileMode.CLAMP)
+        thumbBgShader = created
+        thumbBgW = w
+        thumbBgH = h
+        return created
+    }
+
+    fun getVignetteShader(w: Float, h: Float, rad: Float, accentCol: Int, edgeCol: Int): RadialGradient {
+        val existing = vignetteShader
+        if (existing != null && vigW == w && vigH == h && vigRad == rad && vigEdgeCol == edgeCol && vigAccentCol == accentCol) {
+            return existing
+        }
+        val created = RadialGradient(
+            w * 0.5f, h * 0.5f, rad,
+            intArrayOf(Color.TRANSPARENT, accentCol, edgeCol),
+            floatArrayOf(0.42f, 0.72f, 1.0f),
+            Shader.TileMode.CLAMP
+        )
+        vignetteShader = created
+        vigW = w
+        vigH = h
+        vigRad = rad
+        vigEdgeCol = edgeCol
+        vigAccentCol = accentCol
+        return created
+    }
 
     val redFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
         1f, 0f, 0f, 0f, 0f,
@@ -214,7 +253,7 @@ fun drawVisualEffectThumbnail(
     val buf = fxBufferForThread()
     val thumbPair = buf.obtainThumbCanvas(w, h) ?: return
     val (sampleBitmap, sc) = thumbPair
-    buf.paint.shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), 0xFF331426.toInt(), 0xFF141826.toInt(), Shader.TileMode.CLAMP)
+    buf.paint.shader = buf.getThumbBgShader(w.toFloat(), h.toFloat())
     sc.drawRect(0f, 0f, w.toFloat(), h.toFloat(), buf.paint)
     buf.paint.shader = null
 
@@ -295,27 +334,23 @@ private fun drawFilmGrain(
 private fun drawVignette(
     canvas: Canvas, w: Float, h: Float, minDim: Float, fx: VisualEffectInstance, strength: Float, buf: VisualFxBuffer
 ) {
-    val cx = w * 0.5f; val cy = h * 0.5f
     val rad = max(w, h) * (0.72f - fx.spread * 0.16f).coerceIn(0.45f, 0.85f)
+    val accentCol = fxWithAlpha(fx.accentColorArgb, strength * 0.16f)
     val edgeCol = fxWithAlpha(fx.colorArgb, (0.35f + strength * 0.62f).coerceIn(0f, 0.96f))
-    buf.paint.shader = RadialGradient(
-        cx, cy, rad,
-        intArrayOf(Color.TRANSPARENT, fxWithAlpha(fx.accentColorArgb, strength * 0.16f), edgeCol),
-        floatArrayOf(0.42f, 0.72f, 1.0f),
-        Shader.TileMode.CLAMP
-    )
+    buf.paint.shader = buf.getVignetteShader(w, h, rad, accentCol, edgeCol)
     canvas.drawRect(0f, 0f, w, h, buf.paint)
     buf.paint.shader = null
 }
 
 private fun drawChromaticSplit(
     canvas: Canvas, src: Bitmap?, w: Float, h: Float, minDim: Float,
-    fx: VisualEffectInstance, tSec: Float, strength: Float, boldTriSplit: Boolean, buf: VisualFxBuffer
+    fx: VisualEffectInstance, tSec: Float, strength: Float, boldTriSplit: Boolean, buf: VisualFxBuffer,
+    directionOverride: EffectDirection = fx.direction
 ) {
     val pulse = 0.7f + 0.3f * sin(tSec * (if (boldTriSplit) 3.8f else 1.8f))
     val shift = minDim * (if (boldTriSplit) 0.018f else 0.0085f) * strength * pulse * (0.6f + fx.spread * 0.6f)
-    val dirX = if (fx.direction == EffectDirection.LEFT) -1f else 1f
-    val dirY = when (fx.direction) {
+    val dirX = if (directionOverride == EffectDirection.LEFT) -1f else 1f
+    val dirY = when (directionOverride) {
         EffectDirection.UP -> -0.55f
         EffectDirection.DOWN -> 0.55f
         else -> 0.18f
@@ -493,10 +528,12 @@ private fun drawLightStreaks(
 }
 
 private fun drawScanlines(
-    canvas: Canvas, w: Float, h: Float, fx: VisualEffectInstance, tSec: Float, strength: Float, buf: VisualFxBuffer
+    canvas: Canvas, w: Float, h: Float, fx: VisualEffectInstance, tSec: Float, strength: Float, buf: VisualFxBuffer,
+    lineBaseColor: Int = fx.colorArgb,
+    accentBaseColor: Int = fx.accentColorArgb
 ) {
     val step = max(3f, h / 120f)
-    val lineCol = fxWithAlpha(fx.colorArgb, (0.14f + strength * 0.36f).coerceIn(0f, 0.55f))
+    val lineCol = fxWithAlpha(lineBaseColor, (0.14f + strength * 0.36f).coerceIn(0f, 0.55f))
     buf.paint.color = lineCol
     var y = 0f
     while (y < h) {
@@ -506,7 +543,7 @@ private fun drawScanlines(
     // Subtle rolling sync highlight bar
     val rollY = ((tSec * 0.25f) % 1f) * h
     val barH = h * 0.06f
-    buf.paint.shader = LinearGradient(0f, rollY - barH, 0f, rollY + barH, intArrayOf(Color.TRANSPARENT, fxWithAlpha(fx.accentColorArgb, strength * 0.16f), Color.TRANSPARENT), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+    buf.paint.shader = LinearGradient(0f, rollY - barH, 0f, rollY + barH, intArrayOf(Color.TRANSPARENT, fxWithAlpha(accentBaseColor, strength * 0.16f), Color.TRANSPARENT), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
     canvas.drawRect(0f, rollY - barH, w, rollY + barH, buf.paint)
     buf.paint.shader = null
 }
@@ -515,10 +552,10 @@ private fun drawRetroVhs(
     canvas: Canvas, src: Bitmap?, w: Float, h: Float, minDim: Float,
     fx: VisualEffectInstance, elapsedMs: Long, tSec: Float, strength: Float, buf: VisualFxBuffer
 ) {
-    // 1. Subtle warm color bleed + RGB shift
-    drawChromaticSplit(canvas, src, w, h, minDim, fx.copy(direction = EffectDirection.RIGHT), tSec, strength * 0.62f, boldTriSplit = false, buf)
-    // 2. Scanlines
-    drawScanlines(canvas, w, h, fx.copy(colorArgb = 0xFF000000.toInt(), accentColorArgb = 0xFFFFFFFF.toInt()), tSec, strength * 0.55f, buf)
+    // 1. Subtle warm color bleed + RGB shift (zero fx.copy() allocation)
+    drawChromaticSplit(canvas, src, w, h, minDim, fx, tSec, strength * 0.62f, boldTriSplit = false, buf, directionOverride = EffectDirection.RIGHT)
+    // 2. Scanlines (zero fx.copy() allocation)
+    drawScanlines(canvas, w, h, fx, tSec, strength * 0.55f, buf, lineBaseColor = 0xFF000000.toInt(), accentBaseColor = 0xFFFFFFFF.toInt())
     // 3. VHS tracking tear bands near bottom / drifting bar
     val tick = (elapsedMs / 95L).toInt() + fx.seed
     val tearCount = 3

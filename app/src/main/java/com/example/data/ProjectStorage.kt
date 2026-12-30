@@ -334,8 +334,14 @@ class ProjectStorage(private val context: Context) {
                 } else KineticTextConfig()
 
                 TypographyStyle(
-                    primaryFont = runCatching { LyricFont.valueOf(tObj.getString("primaryFont")) }.getOrDefault(LyricFont.PLAYFAIR_DISPLAY),
-                    highlightFont = runCatching { LyricFont.valueOf(tObj.getString("highlightFont")) }.getOrDefault(LyricFont.CINZEL),
+                    primaryFont = resolveLyricFontWithLegacyMigration(
+                        raw = tObj.optString("primaryFont"),
+                        fallback = LyricFont.PLAYFAIR_DISPLAY
+                    ),
+                    highlightFont = resolveLyricFontWithLegacyMigration(
+                        raw = tObj.optString("highlightFont"),
+                        fallback = LyricFont.CINZEL
+                    ),
                     highlightMode = runCatching { HighlightRenderMode.valueOf(tObj.getString("highlightMode")) }.getOrDefault(HighlightRenderMode.OUTLINED_DISPLAY),
                     highlightScale = tObj.optDouble("highlightScale", 1.48).toFloat(),
                     highlightFillAlpha = tObj.optDouble("highlightFillAlpha", 0.22).toFloat(),
@@ -678,4 +684,25 @@ class ProjectStorage(private val context: Context) {
             audioReactive = audioReactive
         )
     }
+
+    private fun resolveLyricFontWithLegacyMigration(raw: String, fallback: LyricFont): LyricFont {
+        if (raw.isBlank()) return fallback
+        runCatching { LyricFont.valueOf(raw) }.getOrNull()?.let { return it }
+        return LEGACY_BENGALI_FONT_MIGRATIONS[raw] ?: fallback
+    }
+
+    companion object {
+        private val LEGACY_BENGALI_FONT_MIGRATIONS: Map<String, LyricFont> = mapOf(
+            "NOTO_SANS_BENGALI" to LyricFont.FN_MAHIN_SAMEYA_REGULAR,
+            "NOTO_SERIF_BENGALI" to LyricFont.FN_SABINA_SHOROLIPI_REGULAR,
+            "HIND_SILIGURI" to LyricFont.FN_MAHIN_JATIYO_BANGLA_REGULAR,
+            "ANEK_BANGLA" to LyricFont.FN_MAHIN_JATIYO_BANGLA_CONDENSED_REGULAR,
+            "BALOO_DA_2" to LyricFont.BAN_MAHFUZ_MARUF_REGULAR,
+            "ATMA" to LyricFont.FN_ARAFAT_NOAKHALI_REGULAR,
+            "GALADA" to LyricFont.FN_AHASAN_NILANJONA_ITALIC,
+            "TIRO_BANGLA" to LyricFont.FN_AHASAN_NILANJONA_REGULAR,
+            "MINA" to LyricFont.FN_MAHIN_SAMEYA_ITALIC
+        )
+    }
 }
+
