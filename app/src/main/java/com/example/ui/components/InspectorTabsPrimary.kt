@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -54,6 +56,7 @@ import com.example.model.AspectRatioPreset
 import com.example.model.LyricBlock
 import com.example.model.LyricProjectState
 import com.example.model.formatTimecode
+import com.example.model.resolveBlockBackgroundSlots
 
 @Composable
 fun RatioInspectorTab(
@@ -304,9 +307,14 @@ fun LyricsInspectorTab(
     onUpdateText: (String, String) -> Unit,
     onUpdateTiming: (String, Long, Long) -> Unit,
     onDeleteBlock: (String) -> Unit,
-    onBulkImport: (String) -> Unit
+    onBulkImport: (String) -> Unit,
+    onSetBlockBackground: (String, Int?) -> Unit
 ) {
     var showBulkDialog by remember { mutableStateOf(false) }
+    val resolvedSlots = remember(project.blocks, project.visual) {
+        resolveBlockBackgroundSlots(project.blocks, project.visual)
+    }
+    val activeBgCount = project.visual.clampedBackgroundCount
 
     if (showBulkDialog) {
         var bulkText by remember {
@@ -402,9 +410,7 @@ fun LyricsInspectorTab(
                             }
                             IconButton(
                                 onClick = { onDeleteBlock(selectedBlock.id) },
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .testTag("delete_block_button")
+                                modifier = Modifier.testTag("delete_block_button")
                             ) {
                                 Icon(
                                     Icons.Filled.Delete,
@@ -454,6 +460,99 @@ fun LyricsInspectorTab(
                             },
                             modifier = Modifier.weight(1f)
                         )
+                    }
+
+                    // Per-block background slot assignment (Auto / BG 1..N)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val effectiveSlot = resolvedSlots[selectedBlock.id] ?: 0
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Block Background",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = if (selectedBlock.backgroundSlotIndex != null) {
+                                    "Manual • BG ${effectiveSlot + 1}"
+                                } else {
+                                    "${project.visual.bgAssignmentMode.displayName} • BG ${effectiveSlot + 1}"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val isAuto = selectedBlock.backgroundSlotIndex == null
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isAuto) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .border(
+                                        width = if (isAuto) 1.5.dp else 1.dp,
+                                        color = if (isAuto) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outline,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { onSetBlockBackground(selectedBlock.id, null) }
+                                    .testTag("block_bg_auto")
+                            ) {
+                                Text(
+                                    text = "Auto",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                            for (slot in 0 until activeBgCount) {
+                                val slotColor = project.visual.slotColor(slot)
+                                val isManualThis = selectedBlock.backgroundSlotIndex == slot
+                                val isResolvedThis = isAuto && effectiveSlot == slot
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isManualThis) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .border(
+                                            width = if (isManualThis || isResolvedThis) 1.5.dp else 1.dp,
+                                            color = when {
+                                                isManualThis -> MaterialTheme.colorScheme.primary
+                                                isResolvedThis -> MaterialTheme.colorScheme.secondary
+                                                else -> MaterialTheme.colorScheme.outline
+                                            },
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                        .clickable { onSetBlockBackground(selectedBlock.id, slot) }
+                                        .testTag("block_bg_slot_${slot + 1}")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(slotColor))
+                                                .border(0.75.dp, Color.White.copy(alpha = 0.55f), CircleShape)
+                                        )
+                                        Text(
+                                            text = "BG ${slot + 1}",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -535,6 +634,30 @@ fun LyricsInspectorTab(
                                 text = "${formatTimecode(block.startMs)} → ${formatTimecode(block.endMs)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        val slot = resolvedSlots[block.id] ?: 0
+                        val slotColor = project.visual.slotColor(slot)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(slotColor))
+                                    .border(0.75.dp, Color.White.copy(alpha = 0.55f), CircleShape)
+                            )
+                            Text(
+                                text = if (block.backgroundSlotIndex != null) "BG ${slot + 1} M" else "BG ${slot + 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (block.backgroundSlotIndex != null) MaterialTheme.colorScheme.secondary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }

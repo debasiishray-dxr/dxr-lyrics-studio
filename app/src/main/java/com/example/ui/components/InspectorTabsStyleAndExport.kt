@@ -35,8 +35,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,19 +50,32 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.engine.LyricFontCache
+import com.example.model.AsteriskHighlightConfig
 import com.example.model.BUILT_IN_COLOR_PRESETS
+import com.example.model.BackgroundAssignmentMode
 import com.example.model.BackgroundMode
+import com.example.model.BackgroundTransitionStyle
 import com.example.model.ColorSchemePreset
 import com.example.model.CornerOverlayStyle
 import com.example.model.ExportState
 import com.example.model.HighlightRenderMode
+import com.example.model.ImportedFontRecord
+import com.example.model.KineticAnimationPreset
+import com.example.model.KineticTextConfig
 import com.example.model.LyricFont
 import com.example.model.LyricProjectState
 import com.example.model.TextAnimationStyle
+import com.example.model.TypographyStyle
+import com.example.model.formatActiveRotationCycle
+import com.example.model.formatHexColor
 import com.example.model.formatTimecode
 
 private enum class ColorTarget {
-    TEXT_FILL, HIGHLIGHT_ACCENT, STROKE, BG_PRIMARY, BG_SECONDARY, FRAME
+    TEXT_FILL, HIGHLIGHT_ACCENT, STROKE,
+    BG_SLOT_1, BG_SLOT_2, BG_SLOT_3, BG_SLOT_4,
+    BG_ACCENT_1, BG_ACCENT_2, BG_ACCENT_3, BG_ACCENT_4,
+    FRAME
 }
 
 @Composable
@@ -68,6 +83,12 @@ fun FontsStyleInspectorTab(
     project: LyricProjectState,
     onSelectPrimaryFont: (LyricFont) -> Unit,
     onSelectHighlightFont: (LyricFont) -> Unit,
+    onImportFontClick: (forHighlight: Boolean) -> Unit,
+    onSelectImportedFont: (ImportedFontRecord, forHighlight: Boolean) -> Unit,
+    onRemoveImportedFont: (ImportedFontRecord) -> Unit,
+    onUpdateTypography: ((TypographyStyle) -> TypographyStyle) -> Unit,
+    onUpdateAsteriskConfig: ((AsteriskHighlightConfig) -> AsteriskHighlightConfig) -> Unit,
+    onUpdateKineticConfig: ((KineticTextConfig) -> KineticTextConfig) -> Unit,
     onSelectHighlightMode: (HighlightRenderMode) -> Unit,
     onHighlightTuningChange: (Float?, Float?, Float?) -> Unit,
     onSelectAnimation: (TextAnimationStyle) -> Unit,
@@ -76,10 +97,17 @@ fun FontsStyleInspectorTab(
     onCustomTextColor: (Boolean, Int?) -> Unit,
     onCustomHighlightColor: (Boolean, Int?) -> Unit,
     onStrokeChange: (Float?, Int?) -> Unit,
-    onShadowChange: (Boolean?, Float?, Int?) -> Unit
+    onShadowChange: (Boolean?, Float?, Int?) -> Unit,
+    fontCache: LyricFontCache? = null,
+    activePreviewPresetId: String? = null,
+    onPreviewKineticPreset: (KineticAnimationPreset) -> Unit = {},
+    onApplyKineticPreset: (KineticAnimationPreset) -> Unit = {},
+    onClearPresetPreview: () -> Unit = {}
 ) {
     val typo = project.typography
     var activePicker by remember { mutableStateOf<ColorTarget?>(null) }
+    var extraPicker by remember { mutableStateOf<ExtraTypographyColorTarget?>(null) }
+    var customExpandTrigger by remember { mutableIntStateOf(0) }
 
     activePicker?.let { target ->
         val (title, initial) = when (target) {
@@ -91,6 +119,7 @@ fun FontsStyleInspectorTab(
         ColorPickerDialog(
             title = title,
             initialColorArgb = initial,
+            recentColors = project.visual.recentColors,
             onDismiss = { activePicker = null },
             onColorSelected = { argb ->
                 when (target) {
@@ -100,6 +129,30 @@ fun FontsStyleInspectorTab(
                     else -> {}
                 }
                 activePicker = null
+            }
+        )
+    }
+
+    extraPicker?.let { target ->
+        val (title, initial) = when (target) {
+            ExtraTypographyColorTarget.PRIMARY_GLOW -> "Primary Glow Color" to typo.primaryGlowColorArgb
+            ExtraTypographyColorTarget.HIGHLIGHT_STROKE -> "Highlight Stroke Color" to typo.highlightStrokeColorArgb
+            ExtraTypographyColorTarget.HIGHLIGHT_GLOW -> "Highlight Glow Color" to typo.highlightGlowColorArgb
+            ExtraTypographyColorTarget.ASTERISK_COLOR -> "Asterisk Motif Color" to typo.asteriskConfig.colorArgb
+        }
+        ColorPickerDialog(
+            title = title,
+            initialColorArgb = initial,
+            recentColors = project.visual.recentColors,
+            onDismiss = { extraPicker = null },
+            onColorSelected = { argb ->
+                when (target) {
+                    ExtraTypographyColorTarget.PRIMARY_GLOW -> onUpdateTypography { it.copy(primaryGlowEnabled = true, primaryGlowColorArgb = argb) }
+                    ExtraTypographyColorTarget.HIGHLIGHT_STROKE -> onUpdateTypography { it.copy(highlightUseCustomStrokeColor = true, highlightStrokeColorArgb = argb) }
+                    ExtraTypographyColorTarget.HIGHLIGHT_GLOW -> onUpdateTypography { it.copy(highlightGlowEnabled = true, highlightGlowColorArgb = argb) }
+                    ExtraTypographyColorTarget.ASTERISK_COLOR -> onUpdateAsteriskConfig { it.copy(useCustomColor = true, colorArgb = argb) }
+                }
+                extraPicker = null
             }
         )
     }
@@ -147,20 +200,61 @@ fun FontsStyleInspectorTab(
             }
         }
 
-        // Primary Bundled Google Font Picker
+        // Prebuilt Kinetic Animation Preset Library (33 presets across 6 categories)
+        PrebuiltKineticPresetsSection(
+            kinetic = typo.kinetic,
+            activePreviewPresetId = activePreviewPresetId,
+            project = project,
+            fontCache = fontCache,
+            onPreviewPreset = onPreviewKineticPreset,
+            onApplyPreset = onApplyKineticPreset,
+            onClearPreview = onClearPresetPreview,
+            onOpenCustomControls = { customExpandTrigger += 1 }
+        )
+
+        // Kinetic Typography Engine (Additive Entrance / Continuous / Exit across Line / Word / Char)
+        KineticTypographyEngineCard(
+            kinetic = typo.kinetic,
+            onUpdateKinetic = onUpdateKineticConfig,
+            externalExpandTrigger = customExpandTrigger
+        )
+
+        // Primary Bundled Google Font Picker (38 fonts + categories + custom .ttf/.otf import)
         FontSelectorRow(
             title = "Primary Lyric Font",
             selectedFont = typo.primaryFont,
+            activeCustomFontPath = typo.customPrimaryFontPath,
+            importedFonts = project.importedFonts,
             onSelect = onSelectPrimaryFont,
+            onImportClick = { onImportFontClick(false) },
+            onSelectImported = { onSelectImportedFont(it, false) },
+            onRemoveImported = onRemoveImportedFont,
             tagPrefix = "primary_font"
         )
 
-        // Secondary Highlight Font (*asterisk*) Picker + Outlined Display / Cursive Mode
+        PrimaryTypographyProCard(
+            typo = typo,
+            onUpdateTypography = onUpdateTypography,
+            onPickColor = { extraPicker = it }
+        )
+
+        // Secondary Highlight Font (*asterisk*) Picker + Outlined Display / Cursive / Asterisk Accent Mode
         FontSelectorRow(
             title = "Highlight Font (*asterisk* words)",
             selectedFont = typo.highlightFont,
+            activeCustomFontPath = typo.customHighlightFontPath,
+            importedFonts = project.importedFonts,
             onSelect = onSelectHighlightFont,
+            onImportClick = { onImportFontClick(true) },
+            onSelectImported = { onSelectImportedFont(it, true) },
+            onRemoveImported = onRemoveImportedFont,
             tagPrefix = "highlight_font"
+        )
+
+        HighlightTypographyProCard(
+            typo = typo,
+            onUpdateTypography = onUpdateTypography,
+            onPickColor = { extraPicker = it }
         )
 
         Surface(
@@ -170,7 +264,12 @@ fun FontsStyleInspectorTab(
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("*Asterisk* Highlight Style", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     HighlightRenderMode.entries.forEach { mode ->
                         val selected = typo.highlightMode == mode
                         Surface(
@@ -178,7 +277,7 @@ fun FontsStyleInspectorTab(
                             color = if (selected) MaterialTheme.colorScheme.primaryContainer
                             else MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
-                                .weight(1f)
+                                .width(152.dp)
                                 .border(
                                     1.dp,
                                     if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
@@ -225,6 +324,14 @@ fun FontsStyleInspectorTab(
                     )
                 }
             }
+        }
+
+        if (typo.highlightMode == HighlightRenderMode.ASTERISK_DECORATIVE) {
+            AsteriskMotifConfigCard(
+                config = typo.asteriskConfig,
+                onUpdateAsterisk = onUpdateAsteriskConfig,
+                onPickAsteriskColor = { extraPicker = ExtraTypographyColorTarget.ASTERISK_COLOR }
+            )
         }
 
         // Relative Font Size & Letter Spacing
@@ -328,19 +435,110 @@ fun FontsStyleInspectorTab(
 private fun FontSelectorRow(
     title: String,
     selectedFont: LyricFont,
+    activeCustomFontPath: String?,
+    importedFonts: List<ImportedFontRecord>,
     onSelect: (LyricFont) -> Unit,
+    onImportClick: () -> Unit,
+    onSelectImported: (ImportedFontRecord) -> Unit,
+    onRemoveImported: (ImportedFontRecord) -> Unit,
     tagPrefix: String
 ) {
+    val categories = remember {
+        listOf("All") + LyricFont.entries.map { it.category }.distinct()
+    }
+    var selectedCategory by remember { mutableStateOf("All") }
+    val filteredFonts = remember(selectedCategory) {
+        if (selectedCategory == "All") LyricFont.entries
+        else LyricFont.entries.filter { it.category == selectedCategory }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            OutlinedButton(
+                onClick = onImportClick,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                modifier = Modifier.testTag("${tagPrefix}_import_button")
+            ) {
+                Text("Import .ttf/.otf", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+
+        // Category filter chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            categories.forEach { cat ->
+                StudioMiniChip(
+                    label = cat,
+                    selected = selectedCategory == cat,
+                    onClick = { selectedCategory = cat }
+                )
+            }
+        }
+
+        // Custom imported fonts strip (when user has imported fonts)
+        if (importedFonts.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                importedFonts.forEach { rec ->
+                    val selected = activeCustomFontPath == rec.filePath
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.secondary
+                                else MaterialTheme.colorScheme.outline,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable { onSelectImported(rec) }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+                        ) {
+                            Column {
+                                Text(rec.displayName, style = MaterialTheme.typography.labelMedium)
+                                Text("Custom Font", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                            }
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Remove ${rec.displayName}",
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(16.dp)
+                                    .clickable { onRemoveImported(rec) },
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            LyricFont.entries.forEach { font ->
-                val selected = selectedFont == font
+            filteredFonts.forEach { font ->
+                val selected = activeCustomFontPath == null && selectedFont == font
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = if (selected) MaterialTheme.colorScheme.primaryContainer
@@ -360,7 +558,7 @@ private fun FontSelectorRow(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "Aa Lyric",
+                            text = font.sampleText,
                             style = TextStyle(
                                 fontFamily = font.composeFamily,
                                 fontSize = 18.sp,
@@ -371,6 +569,11 @@ private fun FontSelectorRow(
                             text = font.displayName,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = font.category,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f)
                         )
                     }
                 }
@@ -385,28 +588,54 @@ fun ColorsFramesInspectorTab(
     onApplyPreset: (ColorSchemePreset) -> Unit,
     onSelectBackgroundMode: (BackgroundMode) -> Unit,
     onUpdateBgColor: (Boolean, Int) -> Unit,
+    onSetActiveBackgroundCount: (Int) -> Unit,
+    onUpdateBgSlotColor: (Int, Int) -> Unit,
+    onUpdateBgSlotAccentEnabled: (Int, Boolean) -> Unit,
+    onUpdateBgSlotAccentColor: (Int, Int) -> Unit,
+    onSelectBgAssignmentMode: (BackgroundAssignmentMode) -> Unit,
+    onUpdateBgTransition: (Boolean?, BackgroundTransitionStyle?, Long?) -> Unit,
     onSelectCornerOverlay: (CornerOverlayStyle) -> Unit,
     onUpdateFrameColor: (Boolean, Int?) -> Unit,
     onUpdateRainyGlass: (Boolean?, Float?) -> Unit
 ) {
     val visual = project.visual
+    val activeCount = visual.clampedBackgroundCount
+    var selectedSlotIndex by remember { mutableIntStateOf(0) }
+    val safeSelectedSlot = selectedSlotIndex.coerceIn(0, activeCount - 1)
     var activePicker by remember { mutableStateOf<ColorTarget?>(null) }
 
     activePicker?.let { target ->
+        val isAccentTarget = target == ColorTarget.BG_ACCENT_1 ||
+            target == ColorTarget.BG_ACCENT_2 ||
+            target == ColorTarget.BG_ACCENT_3 ||
+            target == ColorTarget.BG_ACCENT_4
         val (title, initial) = when (target) {
-            ColorTarget.BG_PRIMARY -> "Primary Background (Block A)" to visual.primaryBgArgb
-            ColorTarget.BG_SECONDARY -> "Alternating Background (Block B)" to visual.secondaryBgArgb
+            ColorTarget.BG_SLOT_1 -> "Background 1 Color (Block A)" to visual.slotColor(0)
+            ColorTarget.BG_SLOT_2 -> "Background 2 Color (Block B)" to visual.slotColor(1)
+            ColorTarget.BG_SLOT_3 -> "Background 3 Color" to visual.slotColor(2)
+            ColorTarget.BG_SLOT_4 -> "Background 4 Color" to visual.slotColor(3)
+            ColorTarget.BG_ACCENT_1 -> "Background 1 Accent Color" to visual.slotAccentColor(0)
+            ColorTarget.BG_ACCENT_2 -> "Background 2 Accent Color" to visual.slotAccentColor(1)
+            ColorTarget.BG_ACCENT_3 -> "Background 3 Accent Color" to visual.slotAccentColor(2)
+            ColorTarget.BG_ACCENT_4 -> "Background 4 Accent Color" to visual.slotAccentColor(3)
             ColorTarget.FRAME -> "Frame & Corner Overlay Color" to visual.customFrameColorArgb
             else -> "Color" to 0xFF260808.toInt()
         }
         ColorPickerDialog(
             title = title,
             initialColorArgb = initial,
+            recentColors = if (isAccentTarget) visual.recentAccentColors else visual.recentColors,
             onDismiss = { activePicker = null },
             onColorSelected = { argb ->
                 when (target) {
-                    ColorTarget.BG_PRIMARY -> onUpdateBgColor(false, argb)
-                    ColorTarget.BG_SECONDARY -> onUpdateBgColor(true, argb)
+                    ColorTarget.BG_SLOT_1 -> onUpdateBgSlotColor(0, argb)
+                    ColorTarget.BG_SLOT_2 -> onUpdateBgSlotColor(1, argb)
+                    ColorTarget.BG_SLOT_3 -> onUpdateBgSlotColor(2, argb)
+                    ColorTarget.BG_SLOT_4 -> onUpdateBgSlotColor(3, argb)
+                    ColorTarget.BG_ACCENT_1 -> onUpdateBgSlotAccentColor(0, argb)
+                    ColorTarget.BG_ACCENT_2 -> onUpdateBgSlotAccentColor(1, argb)
+                    ColorTarget.BG_ACCENT_3 -> onUpdateBgSlotAccentColor(2, argb)
+                    ColorTarget.BG_ACCENT_4 -> onUpdateBgSlotAccentColor(3, argb)
                     ColorTarget.FRAME -> onUpdateFrameColor(true, argb)
                     else -> {}
                 }
@@ -510,25 +739,342 @@ fun ColorsFramesInspectorTab(
                                 modifier = Modifier.padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(mode.displayName, style = MaterialTheme.typography.labelMedium)
+                                val modeLabel = if (mode == BackgroundMode.ALTERNATING_DUO && activeCount > 2) {
+                                    "$activeCount-Color Multi"
+                                } else {
+                                    mode.displayName
+                                }
+                                Text(modeLabel, style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
                 }
 
+                // Active Background Slots selector (2, 3, or 4)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Active Background Slots", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = "$activeCount active",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(2, 3, 4).forEach { count ->
+                        val selected = activeCount == count
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .weight(1f)
+                                .border(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline,
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .clickable {
+                                    onSetActiveBackgroundCount(count)
+                                    if (selectedSlotIndex >= count) {
+                                        selectedSlotIndex = count - 1
+                                    }
+                                }
+                                .testTag("bg_slot_count_$count")
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("$count Backgrounds", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+
+                // Multi-Background Slot Selector (BG 1..N)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for (slotIdx in 0 until activeCount) {
+                        val isSel = safeSelectedSlot == slotIdx
+                        val slotArgb = visual.slotColor(slotIdx)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .weight(1f)
+                                .border(
+                                    width = if (isSel) 1.5.dp else 1.dp,
+                                    color = if (isSel) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable { selectedSlotIndex = slotIdx }
+                                .testTag("select_bg_slot_${slotIdx + 1}")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(22.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(Color(slotArgb))
+                                        .border(0.75.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(5.dp))
+                                ) {
+                                    if (visual.isSlotAccentEnabled(slotIdx)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(3.dp)
+                                                .size(9.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(visual.slotAccentColor(slotIdx)))
+                                                .border(0.75.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                                        )
+                                    }
+                                }
+                                Text("BG ${slotIdx + 1}", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+
+                // Selected Slot Color Preview & Editor (with HEX & Picker button)
+                val selectedSlotArgb = visual.slotColor(safeSelectedSlot)
+                val selectedTarget = when (safeSelectedSlot) {
+                    0 -> ColorTarget.BG_SLOT_1
+                    1 -> ColorTarget.BG_SLOT_2
+                    2 -> ColorTarget.BG_SLOT_3
+                    else -> ColorTarget.BG_SLOT_4
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(selectedSlotArgb))
+                                .border(1.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                .clickable { activePicker = selectedTarget }
+                        )
+                        Column {
+                            Text(
+                                text = "Background ${safeSelectedSlot + 1}",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                text = formatHexColor(selectedSlotArgb),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { activePicker = selectedTarget },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("edit_selected_bg_color_button")
+                    ) {
+                        Text("Edit / HEX", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
+                // Selected Slot Independent Accent Colour (Enable/Disable + Preview + HEX + Recent Accents)
+                val selectedAccentEnabled = visual.isSlotAccentEnabled(safeSelectedSlot)
+                val selectedAccentArgb = visual.slotAccentColor(safeSelectedSlot)
+                val selectedAccentTarget = when (safeSelectedSlot) {
+                    0 -> ColorTarget.BG_ACCENT_1
+                    1 -> ColorTarget.BG_ACCENT_2
+                    2 -> ColorTarget.BG_ACCENT_3
+                    else -> ColorTarget.BG_ACCENT_4
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(
+                            width = if (selectedAccentEnabled) 1.dp else 0.5.dp,
+                            color = if (selectedAccentEnabled) Color(selectedAccentArgb).copy(alpha = 0.7f)
+                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "BG ${safeSelectedSlot + 1} Accent Color",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                text = if (selectedAccentEnabled) {
+                                    "Active • Highlights, glow, frame & ambient tint"
+                                } else {
+                                    "Optional • Disabled keeps solid background look"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = selectedAccentEnabled,
+                            onCheckedChange = { onUpdateBgSlotAccentEnabled(safeSelectedSlot, it) },
+                            modifier = Modifier.testTag("bg_accent_switch_${safeSelectedSlot + 1}")
+                        )
+                    }
+
+                    if (selectedAccentEnabled) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(selectedAccentArgb))
+                                        .border(1.25.dp, Color.White.copy(alpha = 0.65f), CircleShape)
+                                        .clickable { activePicker = selectedAccentTarget }
+                                )
+                                Column {
+                                    Text(
+                                        text = "Accent Preview",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                    Text(
+                                        text = formatHexColor(selectedAccentArgb),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { activePicker = selectedAccentTarget },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.testTag("edit_selected_bg_accent_button")
+                            ) {
+                                Text("Edit / HEX", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+
+                        if (visual.recentAccentColors.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(
+                                    text = "Recent Accent Colors (tap for BG ${safeSelectedSlot + 1})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    visual.recentAccentColors.forEach { recentArgb ->
+                                        val isMatch = (recentArgb and 0xFFFFFF) == (selectedAccentArgb and 0xFFFFFF)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(26.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(recentArgb))
+                                                .border(
+                                                    width = if (isMatch) 2.dp else 1.dp,
+                                                    color = if (isMatch) MaterialTheme.colorScheme.secondary
+                                                    else Color.White.copy(alpha = 0.35f),
+                                                    shape = CircleShape
+                                                )
+                                                .clickable { onUpdateBgSlotAccentColor(safeSelectedSlot, recentArgb) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Quick-apply recent colors to selected slot
+                if (visual.recentColors.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            text = "Recent Colors (tap to apply to BG ${safeSelectedSlot + 1})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            visual.recentColors.forEach { recentArgb ->
+                                val isMatch = (recentArgb and 0xFFFFFF) == (selectedSlotArgb and 0xFFFFFF)
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(recentArgb))
+                                        .border(
+                                            width = if (isMatch) 2.dp else 1.dp,
+                                            color = if (isMatch) MaterialTheme.colorScheme.secondary
+                                            else Color.White.copy(alpha = 0.35f),
+                                            shape = CircleShape
+                                        )
+                                        .clickable { onUpdateBgSlotColor(safeSelectedSlot, recentArgb) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Preserved original quick Block A / Block B controls (synced with BG 1 / BG 2)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        if (visual.backgroundMode == BackgroundMode.ALTERNATING_DUO) "Block A Background" else "Canvas Background",
+                        if (visual.backgroundMode == BackgroundMode.ALTERNATING_DUO) "Block A Background (BG 1)" else "Canvas Background",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     ColorDotButton(
-                        colorArgb = visual.primaryBgArgb,
+                        colorArgb = visual.slotColor(0),
                         contentDescription = "Pick primary background color",
-                        onClick = { activePicker = ColorTarget.BG_PRIMARY }
+                        onClick = { activePicker = ColorTarget.BG_SLOT_1 }
                     )
                 }
 
@@ -538,13 +1084,153 @@ fun ColorsFramesInspectorTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Block B Background (Alternating)", style = MaterialTheme.typography.bodyMedium)
+                        Text("Block B Background (BG 2)", style = MaterialTheme.typography.bodyMedium)
                         ColorDotButton(
-                            colorArgb = visual.secondaryBgArgb,
+                            colorArgb = visual.slotColor(1),
                             contentDescription = "Pick alternating background color",
-                            onClick = { activePicker = ColorTarget.BG_SECONDARY }
+                            onClick = { activePicker = ColorTarget.BG_SLOT_2 }
                         )
                     }
+                }
+            }
+        }
+
+        // Background Assignment Mode (Inherit Previous / Auto Rotate / Manual)
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Lyric-Block Assignment Mode", style = MaterialTheme.typography.labelLarge)
+                    if (visual.bgAssignmentMode == BackgroundAssignmentMode.AUTO_ROTATION) {
+                        Text(
+                            text = formatActiveRotationCycle(activeCount),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    BackgroundAssignmentMode.entries.forEach { mode ->
+                        val selected = visual.bgAssignmentMode == mode
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .weight(1f)
+                                .border(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline,
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                                .clickable { onSelectBgAssignmentMode(mode) }
+                                .testTag("bg_assign_${mode.name.lowercase()}")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(mode.displayName, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = visual.bgAssignmentMode.description + ". Manual per-block overrides always take priority.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // Optional Background Transitions (Fade / Slide / Zoom / Blur / Glitch)
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(
+                    width = 1.dp,
+                    color = if (visual.bgTransitionEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    else MaterialTheme.colorScheme.outline,
+                    shape = RoundedCornerShape(12.dp)
+                )
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Background Transitions", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            text = "Optional transition when background changes at a lyric block timestamp",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = visual.bgTransitionEnabled,
+                        onCheckedChange = { onUpdateBgTransition(it, null, null) },
+                        modifier = Modifier.testTag("bg_transition_switch")
+                    )
+                }
+
+                if (visual.bgTransitionEnabled) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        BackgroundTransitionStyle.entries.forEach { style ->
+                            val selected = visual.bgTransitionStyle == style
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .border(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outline,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { onUpdateBgTransition(null, style, null) }
+                                    .testTag("bg_transition_${style.name.lowercase()}")
+                            ) {
+                                Text(
+                                    text = style.displayName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = visual.bgTransitionStyle.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    SliderLabelRow("Transition Duration", "${visual.bgTransitionDurationMs} ms")
+                    Slider(
+                        value = visual.bgTransitionDurationMs.toFloat(),
+                        onValueChange = { onUpdateBgTransition(null, null, it.toLong()) },
+                        valueRange = 100f..1200f
+                    )
                 }
             }
         }

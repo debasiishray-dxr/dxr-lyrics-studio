@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Crisp geometric DXR monogram + kinetic waveform bars centered inside 66dp safe zone -->
+    <group>
+        <!-- D -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M24,40 H33 C39.5,40 43.5,44.2 43.5,51.5 C43.5,58.8 39.5,63 33,63 H24 Z M29,44.5 V58.5 H32.6 C36.2,58.5 38.4,56.1 38.4,51.5 C38.4,46.9 36.2,44.5 32.6,44.5 Z" />
+        <!-- X -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M46.5,40 H52 L56,47.2 L60,40 H65.5 L58.8,51.2 L66,63 H60.3 L55.9,55.2 L51.5,63 H46 L53.2,51.2 Z" />
+        <!-- R -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M68.5,40 H78 C83,40 86,42.8 86,47.3 C86,50.8 84.1,53.2 81,54.1 L86.5,63 H80.8 L76,54.8 H73.5 V63 H68.5 Z M73.5,44.3 V50.6 H77.5 C79.8,50.6 81.1,49.4 81.1,47.5 C81.1,45.5 79.8,44.3 77.5,44.3 Z" />
+        <!-- Subtle kinetic waveform bars underneath DXR -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M34,69 H37 V73 H34 Z M40,67 H43 V75 H40 Z M46,68.5 H49 V73.5 H46 Z M52,66 H55 V76 H52 Z M58,68 H61 V74 H58 Z M64,67 H67 V75 H64 Z M70,69 H73 V73 H70 Z" />
+    </group>
+</vector>

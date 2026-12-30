@@ -11,19 +11,37 @@ import com.example.audio.WaveformExtractor
 import com.example.data.ProjectStorage
 import com.example.engine.LyricFontCache
 import com.example.export.Mp4VideoExporter
+import android.provider.OpenableColumns
 import com.example.model.AspectRatioPreset
+import com.example.model.AsteriskHighlightConfig
+import com.example.model.AudioReactiveSettings
+import com.example.model.BackgroundAssignmentMode
 import com.example.model.BackgroundMode
+import com.example.model.BackgroundTransitionStyle
 import com.example.model.ColorSchemePreset
 import com.example.model.CornerOverlayStyle
 import com.example.model.ExportState
 import com.example.model.HighlightRenderMode
+import com.example.model.ImportedFontRecord
 import com.example.model.InspectorTab
+import com.example.model.KineticAnimationPreset
+import com.example.model.KineticTextConfig
 import com.example.model.LyricBlock
 import com.example.model.LyricFont
 import com.example.model.LyricProjectState
+import com.example.model.ParticleEffectInstance
+import com.example.model.ParticleEffectType
+import com.example.model.ProjectEffectsState
 import com.example.model.TextAnimationStyle
+import com.example.model.TypographyStyle
+import com.example.model.VisualEffectInstance
+import com.example.model.VisualEffectType
+import com.example.model.addRecentColor
+import com.example.model.createDefaultParticleEffect
+import com.example.model.createDefaultVisualEffect
 import com.example.model.defaultStarterBlocks
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +50,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
 
 data class StudioUiState(
@@ -43,10 +63,18 @@ data class StudioUiState(
     val timelinePxPerSec: Float = 92f,
     val tapSyncActiveBlockId: String? = null,
     val exportState: ExportState = ExportState.Idle,
-    val snackbarMessage: String? = null
+    val snackbarMessage: String? = null,
+    // Transient live preset preview state (never persisted until user taps Apply)
+    val previewPresetId: String? = null,
+    val previewTypographyOverride: TypographyStyle? = null
 ) {
     val selectedBlock: LyricBlock?
         get() = project.blocks.firstOrNull { it.id == selectedBlockId }
+
+    val previewProject: LyricProjectState
+        get() = if (previewTypographyOverride != null) {
+            project.copy(typography = previewTypographyOverride)
+        } else project
 }
 
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
@@ -195,13 +223,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             displayName = metadata.displayName,
                             durationMs = metadata.durationMs,
                             waveformPeaks = metadata.waveformPeaks,
+                            bassPeaks = metadata.bassPeaks,
+                            midPeaks = metadata.midPeaks,
+                            treblePeaks = metadata.treblePeaks,
+                            beatTimesMs = metadata.beatTimesMs,
                             isExtractingWaveform = false
                         )
                     )
                 )
             }
             persistCurrentProject()
-            showMessage("Loaded ${metadata.displayName}")
+            showMessage("Loaded ${metadata.displayName} (${metadata.beatTimesMs.size} beats detected)")
         }
     }
 
@@ -220,6 +252,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         displayName = null,
                         durationMs = fallbackDuration,
                         waveformPeaks = emptyList(),
+                        bassPeaks = emptyList(),
+                        midPeaks = emptyList(),
+                        treblePeaks = emptyList(),
+                        beatTimesMs = emptyList(),
                         isExtractingWaveform = false
                     )
                 )
@@ -464,11 +500,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         val firstHalf = target.copy(text = firstText, endMs = playhead)
+        val secondBgSlot = if (state.project.visual.bgAssignmentMode == BackgroundAssignmentMode.MANUAL) {
+            target.backgroundSlotIndex
+        } else {
+            null
+        }
         val secondHalf = LyricBlock(
             id = UUID.randomUUID().toString(),
             text = secondText,
             startMs = playhead,
-            endMs = target.endMs
+            endMs = target.endMs,
+            backgroundSlotIndex = secondBgSlot
         )
 
         _uiState.update { s ->
@@ -635,16 +677,248 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // 4. Typography & Kinetic Animation Style Controls
     fun selectPrimaryFont(font: LyricFont) {
         _uiState.update { s ->
-            s.copy(project = s.project.copy(typography = s.project.typography.copy(primaryFont = font)))
+            s.copy(
+                project = s.project.copy(
+                    typography = s.project.typography.copy(
+                        primaryFont = font,
+                        customPrimaryFontPath = null,
+                        customPrimaryFontName = null
+                    )
+                )
+            )
         }
         persistCurrentProject()
     }
 
     fun selectHighlightFont(font: LyricFont) {
         _uiState.update { s ->
-            s.copy(project = s.project.copy(typography = s.project.typography.copy(highlightFont = font)))
+            s.copy(
+                project = s.project.copy(
+                    typography = s.project.typography.copy(
+                        highlightFont = font,
+                        customHighlightFontPath = null,
+                        customHighlightFontName = null
+                    )
+                )
+            )
         }
         persistCurrentProject()
+    }
+
+    fun selectImportedFont(record: ImportedFontRecord, forHighlight: Boolean) {
+        _uiState.update { s ->
+            val t = s.project.typography
+            val updated = if (forHighlight) {
+                t.copy(
+                    customHighlightFontPath = record.filePath,
+                    customHighlightFontName = record.displayName
+                )
+            } else {
+                t.copy(
+                    customPrimaryFontPath = record.filePath,
+                    customPrimaryFontName = record.displayName
+                )
+            }
+            s.copy(project = s.project.copy(typography = updated))
+        }
+        persistCurrentProject()
+    }
+
+    fun removeImportedFont(record: ImportedFontRecord) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { File(record.filePath).delete() }
+        }
+        _uiState.update { s ->
+            val t = s.project.typography
+            val updatedTypo = t.copy(
+                customPrimaryFontPath = if (t.customPrimaryFontPath == record.filePath) null else t.customPrimaryFontPath,
+                customPrimaryFontName = if (t.customPrimaryFontPath == record.filePath) null else t.customPrimaryFontName,
+                customHighlightFontPath = if (t.customHighlightFontPath == record.filePath) null else t.customHighlightFontPath,
+                customHighlightFontName = if (t.customHighlightFontPath == record.filePath) null else t.customHighlightFontName
+            )
+            s.copy(
+                project = s.project.copy(
+                    typography = updatedTypo,
+                    importedFonts = s.project.importedFonts.filterNot { it.id == record.id }
+                )
+            )
+        }
+        persistCurrentProject()
+    }
+
+    fun importCustomFont(uri: Uri, applyToHighlight: Boolean = false) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val cr = appContext.contentResolver
+                    var rawName = "CustomFont"
+                    cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val col = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (col >= 0) {
+                                rawName = cursor.getString(col) ?: rawName
+                            }
+                        }
+                    }
+                    val ext = rawName.substringAfterLast('.', "ttf").lowercase()
+                        .takeIf { it == "ttf" || it == "otf" } ?: "ttf"
+                    val baseDisplay = rawName.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9 _-]"), "").trim()
+                        .ifBlank { "Custom Font" }
+                    val fontsDir = File(appContext.filesDir, "custom_fonts").apply { mkdirs() }
+                    val id = UUID.randomUUID().toString()
+                    val destFile = File(fontsDir, "font_${id.take(8)}.$ext")
+                    cr.openInputStream(uri)?.use { input ->
+                        destFile.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("Unable to open font file")
+
+                    // Validate typeface loads cleanly on Android
+                    val parsed = android.graphics.Typeface.createFromFile(destFile)
+                        ?: error("Unsupported font format")
+                    if (parsed == android.graphics.Typeface.DEFAULT && destFile.length() < 100L) {
+                        destFile.delete()
+                        error("Invalid font file")
+                    }
+                    ImportedFontRecord(
+                        id = id,
+                        displayName = baseDisplay,
+                        filePath = destFile.absolutePath
+                    )
+                }
+            }
+            result.onSuccess { record ->
+                _uiState.update { s ->
+                    val t = s.project.typography
+                    val updatedTypo = if (applyToHighlight) {
+                        t.copy(
+                            customHighlightFontPath = record.filePath,
+                            customHighlightFontName = record.displayName
+                        )
+                    } else {
+                        t.copy(
+                            customPrimaryFontPath = record.filePath,
+                            customPrimaryFontName = record.displayName
+                        )
+                    }
+                    s.copy(
+                        project = s.project.copy(
+                            typography = updatedTypo,
+                            importedFonts = s.project.importedFonts + record
+                        )
+                    )
+                }
+                persistCurrentProject()
+                showMessage("Imported font: ${record.displayName}")
+            }.onFailure { err ->
+                showMessage("Font import failed: ${err.localizedMessage ?: "Unsupported file"}")
+            }
+        }
+    }
+
+    fun updateTypography(transform: (TypographyStyle) -> TypographyStyle) {
+        _uiState.update { s ->
+            val v = s.project.visual
+            val oldT = s.project.typography
+            val newT = transform(oldT)
+            var recent = v.recentColors
+            if (newT.primaryGlowColorArgb != oldT.primaryGlowColorArgb) {
+                recent = addRecentColor(recent, newT.primaryGlowColorArgb)
+            }
+            if (newT.highlightGlowColorArgb != oldT.highlightGlowColorArgb) {
+                recent = addRecentColor(recent, newT.highlightGlowColorArgb)
+            }
+            if (newT.highlightStrokeColorArgb != oldT.highlightStrokeColorArgb) {
+                recent = addRecentColor(recent, newT.highlightStrokeColorArgb)
+            }
+            if (newT.asteriskConfig.colorArgb != oldT.asteriskConfig.colorArgb) {
+                recent = addRecentColor(recent, newT.asteriskConfig.colorArgb)
+            }
+            s.copy(
+                project = s.project.copy(
+                    typography = newT,
+                    visual = v.copy(recentColors = recent)
+                )
+            )
+        }
+        persistCurrentProject()
+    }
+
+    fun updateAsteriskConfig(transform: (AsteriskHighlightConfig) -> AsteriskHighlightConfig) {
+        updateTypography { it.copy(asteriskConfig = transform(it.asteriskConfig)) }
+    }
+
+    fun updateKineticConfig(transform: (KineticTextConfig) -> KineticTextConfig) {
+        _uiState.update { s ->
+            s.copy(previewPresetId = null, previewTypographyOverride = null)
+        }
+        updateTypography { it.copy(kinetic = transform(it.kinetic)) }
+    }
+
+    fun previewKineticPreset(preset: KineticAnimationPreset) {
+        val state = _uiState.value
+        val baseTypo = state.project.typography
+        val updatedKinetic = preset.applyTo(baseTypo.kinetic)
+        val previewTypo = baseTypo.copy(
+            kinetic = updatedKinetic,
+            primaryGlowEnabled = if (preset.glowColorArgb != null) true else baseTypo.primaryGlowEnabled,
+            primaryGlowColorArgb = preset.glowColorArgb ?: baseTypo.primaryGlowColorArgb,
+            primaryGlowIntensity = preset.glowIntensity ?: baseTypo.primaryGlowIntensity,
+            highlightGlowEnabled = if (preset.glowColorArgb != null) true else baseTypo.highlightGlowEnabled,
+            highlightGlowColorArgb = preset.glowColorArgb ?: baseTypo.highlightGlowColorArgb,
+            highlightGlowIntensity = preset.glowIntensity ?: baseTypo.highlightGlowIntensity
+        )
+        _uiState.update {
+            it.copy(
+                previewPresetId = preset.id,
+                previewTypographyOverride = previewTypo
+            )
+        }
+        // Jump to the start of the active/selected block and play so the preset animates live
+        val targetBlock = state.selectedBlock ?: state.project.blocks.firstOrNull()
+        if (targetBlock != null) {
+            seekTo(targetBlock.startMs)
+        } else {
+            seekTo(0L)
+        }
+        startPlayback()
+    }
+
+    fun clearPresetPreview() {
+        _uiState.update {
+            it.copy(
+                previewPresetId = null,
+                previewTypographyOverride = null
+            )
+        }
+    }
+
+    fun applyKineticPreset(preset: KineticAnimationPreset) {
+        _uiState.update { s ->
+            val oldT = s.project.typography
+            val v = s.project.visual
+            val newKinetic = preset.applyTo(oldT.kinetic)
+            val newT = oldT.copy(
+                kinetic = newKinetic,
+                primaryGlowEnabled = if (preset.glowColorArgb != null) true else oldT.primaryGlowEnabled,
+                primaryGlowColorArgb = preset.glowColorArgb ?: oldT.primaryGlowColorArgb,
+                primaryGlowIntensity = preset.glowIntensity ?: oldT.primaryGlowIntensity,
+                highlightGlowEnabled = if (preset.glowColorArgb != null) true else oldT.highlightGlowEnabled,
+                highlightGlowColorArgb = preset.glowColorArgb ?: oldT.highlightGlowColorArgb,
+                highlightGlowIntensity = preset.glowIntensity ?: oldT.highlightGlowIntensity
+            )
+            val updatedRecent = if (preset.glowColorArgb != null) {
+                addRecentColor(v.recentColors, preset.glowColorArgb)
+            } else v.recentColors
+            s.copy(
+                project = s.project.copy(
+                    typography = newT,
+                    visual = v.copy(recentColors = updatedRecent)
+                ),
+                previewPresetId = null,
+                previewTypographyOverride = null
+            )
+        }
+        persistCurrentProject()
+        showMessage("Applied preset: ${preset.name}")
     }
 
     fun selectHighlightMode(mode: HighlightRenderMode) {
@@ -667,6 +941,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     } else t.highlightFont,
                     highlightFillAlpha = 1.0f,
                     highlightScale = 1.32f
+                )
+                HighlightRenderMode.ASTERISK_DECORATIVE -> t.copy(
+                    highlightMode = mode,
+                    highlightFillAlpha = 1.0f,
+                    highlightScale = maxOf(t.highlightScale, 1.25f)
                 )
             }
             s.copy(project = s.project.copy(typography = updated))
@@ -696,7 +975,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectAnimationStyle(style: TextAnimationStyle) {
         _uiState.update { s ->
-            s.copy(project = s.project.copy(typography = s.project.typography.copy(animationStyle = style)))
+            s.copy(
+                previewPresetId = null,
+                previewTypographyOverride = null,
+                project = s.project.copy(
+                    typography = s.project.typography.copy(
+                        animationStyle = style,
+                        kinetic = s.project.typography.kinetic.copy(
+                            enabled = false,
+                            activePresetId = null
+                        )
+                    )
+                )
+            )
         }
         persistCurrentProject()
     }
@@ -725,12 +1016,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateCustomTextColor(enabled: Boolean, colorArgb: Int? = null) {
         _uiState.update { s ->
+            val v = s.project.visual
+            val updatedRecent = if (colorArgb != null) addRecentColor(v.recentColors, colorArgb) else v.recentColors
             s.copy(
                 project = s.project.copy(
                     typography = s.project.typography.copy(
                         useCustomTextColor = enabled,
                         customTextColorArgb = colorArgb ?: s.project.typography.customTextColorArgb
-                    )
+                    ),
+                    visual = v.copy(recentColors = updatedRecent)
                 )
             )
         }
@@ -739,12 +1033,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateCustomHighlightColor(enabled: Boolean, colorArgb: Int? = null) {
         _uiState.update { s ->
+            val v = s.project.visual
+            val updatedRecent = if (colorArgb != null) addRecentColor(v.recentColors, colorArgb) else v.recentColors
             s.copy(
                 project = s.project.copy(
                     typography = s.project.typography.copy(
                         useCustomHighlightColor = enabled,
                         customHighlightColorArgb = colorArgb ?: s.project.typography.customHighlightColorArgb
-                    )
+                    ),
+                    visual = v.copy(recentColors = updatedRecent)
                 )
             )
         }
@@ -753,13 +1050,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateStroke(widthPercent: Float? = null, colorArgb: Int? = null) {
         _uiState.update { s ->
+            val v = s.project.visual
+            val updatedRecent = if (colorArgb != null) addRecentColor(v.recentColors, colorArgb) else v.recentColors
             s.copy(
                 project = s.project.copy(
                     typography = s.project.typography.copy(
                         strokeWidthPercent = (widthPercent ?: s.project.typography.strokeWidthPercent)
                             .coerceIn(0f, 0.10f),
                         strokeColorArgb = colorArgb ?: s.project.typography.strokeColorArgb
-                    )
+                    ),
+                    visual = v.copy(recentColors = updatedRecent)
                 )
             )
         }
@@ -781,12 +1081,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         persistCurrentProject()
     }
 
-    // 5. Visual Background, Alternating Presets & Corner Frames
+    // 5. Visual Background, Multi-Slot System, Alternating Presets & Corner Frames
     fun applyColorPreset(preset: ColorSchemePreset) {
         _uiState.update { s ->
+            val v = s.project.visual
+            val updatedSlots = v.normalizedSlots().toMutableList().apply {
+                this[0] = preset.primaryBgArgb
+                this[1] = preset.secondaryBgArgb
+            }
             s.copy(
                 project = s.project.copy(
-                    visual = s.project.visual.copy(
+                    visual = v.copy(
                         presetId = preset.id,
                         backgroundMode = preset.mode,
                         primaryBgArgb = preset.primaryBgArgb,
@@ -795,6 +1100,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         secondaryTextArgb = preset.secondaryTextArgb,
                         primaryAccentArgb = preset.primaryAccentArgb,
                         secondaryAccentArgb = preset.secondaryAccentArgb,
+                        backgroundSlots = updatedSlots,
                         useCustomFrameColor = false
                     ),
                     typography = s.project.typography.copy(
@@ -814,15 +1120,137 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         persistCurrentProject()
     }
 
-    fun updateBackgroundColor(isSecondary: Boolean, colorArgb: Int) {
+    fun setActiveBackgroundCount(count: Int) {
+        val safeCount = count.coerceIn(2, 4)
         _uiState.update { s ->
             val v = s.project.visual
-            val updated = if (isSecondary) {
-                v.copy(presetId = "custom", secondaryBgArgb = colorArgb)
+            val nextMode = if (v.backgroundMode == BackgroundMode.SOLID && safeCount > 1) {
+                BackgroundMode.ALTERNATING_DUO
             } else {
-                v.copy(presetId = "custom", primaryBgArgb = colorArgb)
+                v.backgroundMode
             }
+            s.copy(
+                project = s.project.copy(
+                    visual = v.copy(
+                        activeBackgroundCount = safeCount,
+                        backgroundMode = nextMode,
+                        backgroundSlots = v.normalizedSlots()
+                    )
+                )
+            )
+        }
+        persistCurrentProject()
+    }
+
+    fun updateBackgroundSlotColor(slotIndex: Int, colorArgb: Int) {
+        val safeSlot = slotIndex.coerceIn(0, 3)
+        val opaqueColor = (0xFF000000.toInt() or (colorArgb and 0x00FFFFFF))
+        _uiState.update { s ->
+            val v = s.project.visual
+            val updatedSlots = v.normalizedSlots().toMutableList().apply {
+                this[safeSlot] = opaqueColor
+            }
+            val updated = v.copy(
+                presetId = "custom",
+                primaryBgArgb = if (safeSlot == 0) opaqueColor else v.primaryBgArgb,
+                secondaryBgArgb = if (safeSlot == 1) opaqueColor else v.secondaryBgArgb,
+                backgroundSlots = updatedSlots,
+                recentColors = addRecentColor(v.recentColors, opaqueColor)
+            )
             s.copy(project = s.project.copy(visual = updated))
+        }
+        persistCurrentProject()
+    }
+
+    fun updateBackgroundColor(isSecondary: Boolean, colorArgb: Int) {
+        updateBackgroundSlotColor(if (isSecondary) 1 else 0, colorArgb)
+    }
+
+    fun updateBackgroundSlotAccentEnabled(slotIndex: Int, enabled: Boolean) {
+        val safeSlot = slotIndex.coerceIn(0, 3)
+        _uiState.update { s ->
+            val v = s.project.visual
+            val updatedEnabled = v.normalizedAccentEnabled().toMutableList().apply {
+                this[safeSlot] = enabled
+            }
+            s.copy(
+                project = s.project.copy(
+                    visual = v.copy(
+                        backgroundAccentEnabled = updatedEnabled,
+                        backgroundAccentColors = v.normalizedAccentColors()
+                    )
+                )
+            )
+        }
+        persistCurrentProject()
+    }
+
+    fun updateBackgroundSlotAccentColor(slotIndex: Int, colorArgb: Int) {
+        val safeSlot = slotIndex.coerceIn(0, 3)
+        val opaqueColor = (0xFF000000.toInt() or (colorArgb and 0x00FFFFFF))
+        _uiState.update { s ->
+            val v = s.project.visual
+            val updatedEnabled = v.normalizedAccentEnabled().toMutableList().apply {
+                this[safeSlot] = true
+            }
+            val updatedAccents = v.normalizedAccentColors().toMutableList().apply {
+                this[safeSlot] = opaqueColor
+            }
+            s.copy(
+                project = s.project.copy(
+                    visual = v.copy(
+                        backgroundAccentEnabled = updatedEnabled,
+                        backgroundAccentColors = updatedAccents,
+                        recentAccentColors = addRecentColor(v.recentAccentColors, opaqueColor)
+                    )
+                )
+            )
+        }
+        persistCurrentProject()
+    }
+
+    fun selectBgAssignmentMode(mode: BackgroundAssignmentMode) {
+        _uiState.update { s ->
+            s.copy(
+                project = s.project.copy(
+                    visual = s.project.visual.copy(bgAssignmentMode = mode)
+                )
+            )
+        }
+        persistCurrentProject()
+    }
+
+    fun setBlockBackgroundOverride(blockId: String, slotIndex: Int?) {
+        val normalizedSlot = slotIndex?.coerceIn(0, _uiState.value.project.visual.clampedBackgroundCount - 1)
+        _uiState.update { s ->
+            val updatedBlocks = s.project.blocks.map { block ->
+                if (block.id == blockId) {
+                    block.copy(backgroundSlotIndex = normalizedSlot)
+                } else {
+                    block
+                }
+            }
+            s.copy(project = s.project.copy(blocks = updatedBlocks))
+        }
+        persistCurrentProject()
+    }
+
+    fun updateBgTransition(
+        enabled: Boolean? = null,
+        style: BackgroundTransitionStyle? = null,
+        durationMs: Long? = null
+    ) {
+        _uiState.update { s ->
+            val v = s.project.visual
+            s.copy(
+                project = s.project.copy(
+                    visual = v.copy(
+                        bgTransitionEnabled = enabled ?: v.bgTransitionEnabled,
+                        bgTransitionStyle = style ?: v.bgTransitionStyle,
+                        bgTransitionDurationMs = (durationMs ?: v.bgTransitionDurationMs).coerceIn(100L, 1200L)
+                    )
+                )
+            )
         }
         persistCurrentProject()
     }
@@ -836,11 +1264,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateCustomFrameColor(enabled: Boolean, colorArgb: Int? = null) {
         _uiState.update { s ->
+            val v = s.project.visual
+            val updatedRecent = if (colorArgb != null) addRecentColor(v.recentColors, colorArgb) else v.recentColors
             s.copy(
                 project = s.project.copy(
-                    visual = s.project.visual.copy(
+                    visual = v.copy(
                         useCustomFrameColor = enabled,
-                        customFrameColorArgb = colorArgb ?: s.project.visual.customFrameColorArgb
+                        customFrameColorArgb = colorArgb ?: v.customFrameColorArgb,
+                        recentColors = updatedRecent
                     )
                 )
             )
@@ -934,5 +1365,216 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         exportJob?.cancel()
         waveformJob?.cancel()
         audioManager.release()
+    }
+
+    // ==================== Phase 3: Particles & Visual Effects Engine ====================
+
+    fun addParticleEffect(type: ParticleEffectType) {
+        _uiState.update { state ->
+            val newFx = createDefaultParticleEffect(type, state.project.totalDurationMs)
+            state.copy(
+                project = state.project.copy(
+                    effects = state.project.effects.copy(
+                        particleEffects = state.project.effects.particleEffects + newFx
+                    )
+                )
+            )
+        }
+        persistCurrentProject()
+        showMessage("Added ${type.displayName}")
+    }
+
+    fun toggleParticleEffect(id: String) {
+        updateParticleEffect(id) { it.copy(enabled = !it.enabled) }
+    }
+
+    fun updateParticleEffect(id: String, transform: (ParticleEffectInstance) -> ParticleEffectInstance) {
+        _uiState.update { state ->
+            val updatedList = state.project.effects.particleEffects.map { fx ->
+                if (fx.id == id) transform(fx) else fx
+            }
+            val recentUpdate = updatedList.firstOrNull { it.id == id }?.let {
+                addRecentColor(addRecentColor(state.project.visual.recentColors, it.colorArgb), it.accentColorArgb)
+            } ?: state.project.visual.recentColors
+            state.copy(
+                project = state.project.copy(
+                    effects = state.project.effects.copy(particleEffects = updatedList),
+                    visual = state.project.visual.copy(recentColors = recentUpdate)
+                )
+            )
+        }
+        persistCurrentProject()
+    }
+
+    fun removeParticleEffect(id: String) {
+        _uiState.update { state ->
+            state.copy(
+                project = state.project.copy(
+                    effects = state.project.effects.copy(
+                        particleEffects = state.project.effects.particleEffects.filterNot { it.id == id }
+                    )
+                )
+            )
+        }
+        persistCurrentProject()
+    }
+
+    fun resetParticleEffect(id: String) {
+        _uiState.update { state ->
+            val totalDur = state.project.totalDurationMs
+            val updatedList = state.project.effects.particleEffects.map { fx ->
+                if (fx.id == id) createDefaultParticleEffect(fx.type, totalDur).copy(id = fx.id) else fx
+            }
+            state.copy(
+                project = state.project.copy(
+                    effects = state.project.effects.copy(particleEffects = updatedList)
+                )
+            )
+        }
+        persistCurrentProject()
+    }
+
+    fun snapParticleEffectToSelectedBlock(id: String) {
+        val block = _uiState.value.selectedBlock ?: return
+        updateParticleEffect(id) {
+            it.copy(
+                useFullTimeline = false,
+                startMs = block.startMs,
+                durationMs = block.durationMs.coerceAtLeast(300L)
+            )
+        }
+        showMessage("Synced effect to selected lyric block")
+    }
+
+    fun addVisualEffect(type: VisualEffectType) {
+        _uiState.update { state ->
+            val newFx = createDefaultVisualEffect(type, state.project.totalDurationMs)
+            state.copy(
+                project = state.project.copy(
+                    effects = state.project.effects.copy(
+                        visualEffects = state.project.effects.visualEffects + newFx
+                    )
+                )
+            )
+        }
+        persistCurrentProject()
+        showMessage("Added ${type.displayName}")
+    }
+
+    fun toggleVisualEffect(id: String) {
+        updateVisualEffect(id) { it.copy(enabled = !it.enabled) }
+    }
+
+    fun updateVisualEffect(id: String, transform: (VisualEffectInstance) -> VisualEffectInstance) {
+        _uiState.update { state ->
+            val updatedList = state.project.effects.visualEffects.map { fx ->
+                if (fx.id == id) transform(fx) else fx
+            }
+            val recentUpdate = updatedList.firstOrNull { it.id == id }?.let {
+                addRecentColor(addRecentColor(state.project.visual.recentColors, it.colorArgb), it.accentColorArgb)
+            } ?: state.project.visual.recentColors
+            state.copy(
+                project = state.project.copy(
+                    effects = state.project.effects.copy(visualEffects = updatedList),
+                    visual = state.project.visual.copy(recentColors = recentUpdate)
+                )
+            )
+        }
+        persistCurrentProject()
+    }
+
+    fun removeVisualEffect(id: String) {
+        _uiState.update { state ->
+            state.copy(
+                project = state.project.copy(
+                    effects = state.project.effects.copy(
+                        visualEffects = state.project.effects.visualEffects.filterNot { it.id == id }
+                    )
+                )
+            )
+        }
+        persistCurrentProject()
+    }
+
+    fun resetVisualEffect(id: String) {
+        _uiState.update { state ->
+            val totalDur = state.project.totalDurationMs
+            val updatedList = state.project.effects.visualEffects.map { fx ->
+                if (fx.id == id) createDefaultVisualEffect(fx.type, totalDur).copy(id = fx.id) else fx
+            }
+            state.copy(
+                project = state.project.copy(
+                    effects = state.project.effects.copy(visualEffects = updatedList)
+                )
+            )
+        }
+        persistCurrentProject()
+    }
+
+    fun snapVisualEffectToSelectedBlock(id: String) {
+        val block = _uiState.value.selectedBlock ?: return
+        updateVisualEffect(id) {
+            it.copy(
+                useFullTimeline = false,
+                startMs = block.startMs,
+                durationMs = block.durationMs.coerceAtLeast(300L)
+            )
+        }
+        showMessage("Synced effect to selected lyric block")
+    }
+
+    fun updateAudioReactiveSettings(transform: (AudioReactiveSettings) -> AudioReactiveSettings) {
+        _uiState.update { state ->
+            state.copy(
+                project = state.project.copy(
+                    effects = state.project.effects.copy(
+                        audioReactive = transform(state.project.effects.audioReactive)
+                    )
+                )
+            )
+        }
+        persistCurrentProject()
+    }
+
+    fun triggerManualBeatPulse() {
+        _uiState.update { state ->
+            state.copy(
+                project = state.project.copy(
+                    effects = state.project.effects.copy(
+                        audioReactive = state.project.effects.audioReactive.copy(
+                            manualPulseTimestampMs = state.currentTimeMs
+                        )
+                    )
+                )
+            )
+        }
+    }
+
+    fun disableAllEffects() {
+        _uiState.update { state ->
+            val fx = state.project.effects
+            state.copy(
+                project = state.project.copy(
+                    effects = fx.copy(
+                        particleEffects = fx.particleEffects.map { it.copy(enabled = false) },
+                        visualEffects = fx.visualEffects.map { it.copy(enabled = false) }
+                    )
+                )
+            )
+        }
+        persistCurrentProject()
+        showMessage("All effects disabled")
+    }
+
+    fun clearAllEffects() {
+        _uiState.update { state ->
+            state.copy(
+                project = state.project.copy(
+                    effects = ProjectEffectsState(audioReactive = state.project.effects.audioReactive)
+                )
+            )
+        }
+        persistCurrentProject()
+        showMessage("Cleared all particle & visual effects")
     }
 }

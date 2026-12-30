@@ -17,6 +17,7 @@
     <string name="tab_lyrics">Lyrics</string>
     <string name="tab_fonts_style">Fonts &amp; Style</string>
     <string name="tab_colors_frames">Colors &amp; Frames</string>
+    <string name="tab_effects">Effects</string>
     <string name="tab_export">Export</string>
 
     <!-- Transport & Timeline -->

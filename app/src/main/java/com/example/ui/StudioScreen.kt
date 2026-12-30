@@ -39,7 +39,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +54,7 @@ import com.example.model.AspectRatioPreset
 import com.example.model.InspectorTab
 import com.example.ui.components.AudioInspectorTab
 import com.example.ui.components.ColorsFramesInspectorTab
+import com.example.ui.components.EffectsInspectorTab
 import com.example.ui.components.ExportInspectorTab
 import com.example.ui.components.FontsStyleInspectorTab
 import com.example.ui.components.LyricsInspectorTab
@@ -75,6 +78,22 @@ fun StudioScreen(
         if (uri != null) {
             viewModel.importAudio(uri)
         }
+    }
+
+    var pendingFontForHighlight by remember { mutableStateOf(false) }
+    val fontPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.importCustomFont(uri, applyToHighlight = pendingFontForHighlight)
+        }
+    }
+
+    val launchFontPicker: (Boolean) -> Unit = { forHighlight ->
+        pendingFontForHighlight = forHighlight
+        fontPickerLauncher.launch(
+            arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/x-font-opentype", "application/octet-stream")
+        )
     }
 
     LaunchedEffect(uiState.snackbarMessage) {
@@ -130,7 +149,7 @@ fun StudioScreen(
                             .fillMaxHeight()
                     ) {
                         PreviewStage(
-                            project = uiState.project,
+                            project = uiState.previewProject,
                             currentTimeMs = uiState.currentTimeMs,
                             isPlaying = uiState.isPlaying,
                             fontCache = viewModel.fontCache,
@@ -171,6 +190,7 @@ fun StudioScreen(
                         uiState = uiState,
                         viewModel = viewModel,
                         onLaunchAudioPicker = launchAudioPicker,
+                        onLaunchFontPicker = launchFontPicker,
                         onShareVideo = shareExportedVideo,
                         modifier = Modifier
                             .weight(0.85f)
@@ -181,7 +201,7 @@ fun StudioScreen(
                 // Mobile portrait studio layout: Preview (top) -> Timeline (middle) -> Tabbed Inspector (bottom)
                 Column(modifier = Modifier.fillMaxSize()) {
                     PreviewStage(
-                        project = uiState.project,
+                        project = uiState.previewProject,
                         currentTimeMs = uiState.currentTimeMs,
                         isPlaying = uiState.isPlaying,
                         fontCache = viewModel.fontCache,
@@ -215,6 +235,7 @@ fun StudioScreen(
                         uiState = uiState,
                         viewModel = viewModel,
                         onLaunchAudioPicker = launchAudioPicker,
+                        onLaunchFontPicker = launchFontPicker,
                         onShareVideo = shareExportedVideo,
                         modifier = Modifier.weight(0.58f)
                     )
@@ -306,9 +327,7 @@ private fun StudioTopToolbar(
                 // Quick Export Shortcut
                 IconButton(
                     onClick = onOpenExportTab,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("toolbar_export_shortcut")
+                    modifier = Modifier.testTag("toolbar_export_shortcut")
                 ) {
                     Icon(
                         imageVector = Icons.Filled.MovieCreation,
@@ -327,6 +346,7 @@ private fun StudioInspectorPane(
     uiState: StudioUiState,
     viewModel: StudioViewModel,
     onLaunchAudioPicker: () -> Unit,
+    onLaunchFontPicker: (Boolean) -> Unit,
     onShareVideo: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -387,13 +407,20 @@ private fun StudioInspectorPane(
                     onUpdateText = viewModel::updateLyricText,
                     onUpdateTiming = viewModel::updateLyricTiming,
                     onDeleteBlock = viewModel::deleteLyricBlock,
-                    onBulkImport = viewModel::bulkImportLyrics
+                    onBulkImport = viewModel::bulkImportLyrics,
+                    onSetBlockBackground = viewModel::setBlockBackgroundOverride
                 )
 
                 InspectorTab.FONTS_STYLE -> FontsStyleInspectorTab(
                     project = uiState.project,
                     onSelectPrimaryFont = viewModel::selectPrimaryFont,
                     onSelectHighlightFont = viewModel::selectHighlightFont,
+                    onImportFontClick = onLaunchFontPicker,
+                    onSelectImportedFont = viewModel::selectImportedFont,
+                    onRemoveImportedFont = viewModel::removeImportedFont,
+                    onUpdateTypography = viewModel::updateTypography,
+                    onUpdateAsteriskConfig = viewModel::updateAsteriskConfig,
+                    onUpdateKineticConfig = viewModel::updateKineticConfig,
                     onSelectHighlightMode = viewModel::selectHighlightMode,
                     onHighlightTuningChange = viewModel::updateHighlightTuning,
                     onSelectAnimation = viewModel::selectAnimationStyle,
@@ -402,7 +429,12 @@ private fun StudioInspectorPane(
                     onCustomTextColor = viewModel::updateCustomTextColor,
                     onCustomHighlightColor = viewModel::updateCustomHighlightColor,
                     onStrokeChange = viewModel::updateStroke,
-                    onShadowChange = viewModel::updateShadow
+                    onShadowChange = viewModel::updateShadow,
+                    fontCache = viewModel.fontCache,
+                    activePreviewPresetId = uiState.previewPresetId,
+                    onPreviewKineticPreset = viewModel::previewKineticPreset,
+                    onApplyKineticPreset = viewModel::applyKineticPreset,
+                    onClearPresetPreview = viewModel::clearPresetPreview
                 )
 
                 InspectorTab.COLORS_FRAMES -> ColorsFramesInspectorTab(
@@ -410,9 +442,36 @@ private fun StudioInspectorPane(
                     onApplyPreset = viewModel::applyColorPreset,
                     onSelectBackgroundMode = viewModel::selectBackgroundMode,
                     onUpdateBgColor = viewModel::updateBackgroundColor,
+                    onSetActiveBackgroundCount = viewModel::setActiveBackgroundCount,
+                    onUpdateBgSlotColor = viewModel::updateBackgroundSlotColor,
+                    onUpdateBgSlotAccentEnabled = viewModel::updateBackgroundSlotAccentEnabled,
+                    onUpdateBgSlotAccentColor = viewModel::updateBackgroundSlotAccentColor,
+                    onSelectBgAssignmentMode = viewModel::selectBgAssignmentMode,
+                    onUpdateBgTransition = viewModel::updateBgTransition,
                     onSelectCornerOverlay = viewModel::selectCornerOverlay,
                     onUpdateFrameColor = viewModel::updateCustomFrameColor,
                     onUpdateRainyGlass = viewModel::updateRainyGlass
+                )
+
+                InspectorTab.EFFECTS -> EffectsInspectorTab(
+                    project = uiState.project,
+                    hasSelectedBlock = uiState.selectedBlock != null,
+                    onAddParticle = viewModel::addParticleEffect,
+                    onToggleParticle = viewModel::toggleParticleEffect,
+                    onUpdateParticle = viewModel::updateParticleEffect,
+                    onSnapParticleToBlock = viewModel::snapParticleEffectToSelectedBlock,
+                    onResetParticle = viewModel::resetParticleEffect,
+                    onRemoveParticle = viewModel::removeParticleEffect,
+                    onAddVisualFx = viewModel::addVisualEffect,
+                    onToggleVisualFx = viewModel::toggleVisualEffect,
+                    onUpdateVisualFx = viewModel::updateVisualEffect,
+                    onSnapVisualFxToBlock = viewModel::snapVisualEffectToSelectedBlock,
+                    onResetVisualFx = viewModel::resetVisualEffect,
+                    onRemoveVisualFx = viewModel::removeVisualEffect,
+                    onUpdateAudioSettings = viewModel::updateAudioReactiveSettings,
+                    onTriggerBeatPulse = viewModel::triggerManualBeatPulse,
+                    onDisableAll = viewModel::disableAllEffects,
+                    onClearAll = viewModel::clearAllEffects
                 )
 
                 InspectorTab.EXPORT -> ExportInspectorTab(

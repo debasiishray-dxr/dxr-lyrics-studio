@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -201,6 +202,7 @@ fun PreviewStage(
             shape = CircleShape,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
+                .minimumInteractiveComponentSize()
                 .size(34.dp)
                 .border(0.5.dp, Color.White.copy(alpha = 0.14f), CircleShape)
                 .clickable(onClick = onTogglePlayPause)

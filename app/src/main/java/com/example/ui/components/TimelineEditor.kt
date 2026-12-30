@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import com.example.model.LyricBlock
 import com.example.model.LyricProjectState
 import com.example.model.formatTimecode
+import com.example.model.resolveBlockBackgroundSlots
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.StudioChampagne
 import com.example.ui.theme.StudioCrimson
@@ -420,6 +422,9 @@ fun TimelineEditor(
                 }
 
                 // 2. Interactive Draggable & Resizable Lyric Blocks Lane
+                val resolvedSlots = remember(project.blocks, project.visual) {
+                    resolveBlockBackgroundSlots(project.blocks, project.visual)
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -427,9 +432,11 @@ fun TimelineEditor(
                         .height(48.dp)
                 ) {
                     project.blocks.forEachIndexed { index, block ->
+                        val slotIdx = resolvedSlots[block.id] ?: 0
                         TimelineLyricBlockChip(
                             block = block,
                             blockIndex = index,
+                            slotColorArgb = project.visual.slotColor(slotIdx),
                             pxPerMs = pxPerMs,
                             isSelected = block.id == selectedBlockId,
                             isSyncRecording = block.id == tapSyncActiveBlockId,
@@ -439,6 +446,39 @@ fun TimelineEditor(
                             onResizeEndDeltaMs = { delta -> onResizeBlockEnd(block.id, delta) },
                             onDragFinished = onCommitDrag
                         )
+                    }
+                }
+
+                // 2b. Subtle active FX timeline span strip (additive — shows overlapping particle/visual FX spans)
+                if (project.effects.hasActiveEffects) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 109.dp)
+                            .height(6.dp)
+                    ) {
+                        val activeParticles = project.effects.particleEffects.filter { it.enabled }
+                        val activeVisuals = project.effects.visualEffects.filter { it.enabled }
+                        activeParticles.forEach { p ->
+                            val sx = if (p.useFullTimeline) 0f else p.startMs * pxPerMs
+                            val ex = if (p.useFullTimeline) totalDurationMs * pxPerMs else p.endMs * pxPerMs
+                            drawRoundRect(
+                                color = Color(p.colorArgb).copy(alpha = 0.72f),
+                                topLeft = Offset(sx, 0f),
+                                size = Size((ex - sx).coerceAtLeast(4f), 2.5.dp.toPx()),
+                                cornerRadius = CornerRadius(2.dp.toPx())
+                            )
+                        }
+                        activeVisuals.forEach { v ->
+                            val sx = if (v.useFullTimeline) 0f else v.startMs * pxPerMs
+                            val ex = if (v.useFullTimeline) totalDurationMs * pxPerMs else v.endMs * pxPerMs
+                            drawRoundRect(
+                                color = Color(v.accentColorArgb).copy(alpha = 0.78f),
+                                topLeft = Offset(sx, 3.dp.toPx()),
+                                size = Size((ex - sx).coerceAtLeast(4f), 2.5.dp.toPx()),
+                                cornerRadius = CornerRadius(2.dp.toPx())
+                            )
+                        }
                     }
                 }
 
@@ -488,6 +528,7 @@ fun TimelineEditor(
 private fun TimelineLyricBlockChip(
     block: LyricBlock,
     blockIndex: Int,
+    slotColorArgb: Int,
     pxPerMs: Float,
     isSelected: Boolean,
     isSyncRecording: Boolean,
@@ -530,6 +571,15 @@ private fun TimelineLyricBlockChip(
             .clickable(onClick = onSelect)
             .testTag("timeline_block_$blockIndex")
     ) {
+        // Top background-slot color indicator bar synced to preview & export
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(Color(slotColorArgb))
+        )
+
         // Middle draggable body (moves start+end preserving duration)
         Box(
             modifier = Modifier

@@ -1,0 +1,63 @@
+DXR Lyric Studio — Bundled Font Licences & Notices (Phase 2.5 Additions)
+==========================================================================
+
+The following Bengali and Devanagari (Hindi) font families are bundled under
+res/font/ from Google Fonts and are licensed under the SIL Open Font License,
+Version 1.1 (OFL-1.1).
+
+Bengali Fonts
+-------------
+1. Noto Sans Bengali (app/src/main/res/font/noto_sans_bengali.ttf)
+   Copyright: The Noto Project Authors (Google LLC)
+   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+2. Noto Serif Bengali (app/src/main/res/font/noto_serif_bengali.ttf)
+   Copyright: The Noto Project Authors (Google LLC)
+   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+3. Hind Siliguri (app/src/main/res/font/hind_siliguri.ttf)
+   Copyright: The Hind Siliguri Project Authors (Indian Type Foundry)
+   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+4. Anek Bangla (app/src/main/res/font/anek_bangla.ttf)
+   Copyright: The Anek Project Authors (Ek Type)
+   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+5. Baloo Da 2 (app/src/main/res/font/baloo_da_2.ttf)
+   Copyright: The Baloo 2 Project Authors (Ek Type)
+   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+Hindi / Devanagari Fonts
+------------------------
+6. Noto Sans Devanagari (app/src/main/res/font/noto_sans_devanagari.ttf)
+   Copyright: The Noto Project Authors (Google LLC)
+   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+7. Noto Serif Devanagari (app/src/main/res/font/noto_serif_devanagari.ttf)
+   Copyright: The Noto Project Authors (Google LLC)
+   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+8. Mukta (app/src/main/res/font/mukta.ttf)
+   Copyright: The Mukta Project Authors (Ek Type)
+   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+9. Hind (app/src/main/res/font/hind.ttf)
+   Copyright: The Hind Project Authors (Indian Type Foundry)
+   License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+10. Tiro Devanagari Hindi (app/src/main/res/font/tiro_devanagari_hindi.ttf)
+    Copyright: The Tiro Devanagari Hindi Project Authors (Tiro Typeworks)
+    License: SIL Open Font License 1.1 (https://openfontlicense.org)
+
+SIL Open Font License 1.1 Summary
+---------------------------------
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+the Font Software, to use, study, copy, merge, embed, modify, redistribute, and
+sell modified and unmodified copies of the Font Software, subject to the
+conditions of the SIL Open Font License, Version 1.1:
+- Neither the Font Software nor any modified version may be sold by itself.
+- Copyright notices and this license must be included in all copies.
+- Modified versions must not use Reserved Font Names without explicit permission.
+- The Font Software is provided "AS IS", without warranty of any kind.
+
+Full license text: https://openfontlicense.org
